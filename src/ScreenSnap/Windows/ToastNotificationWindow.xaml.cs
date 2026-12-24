@@ -22,15 +22,22 @@ public partial class ToastNotificationWindow : Window
 
     private readonly DispatcherTimer _timer;
     private readonly string? _filePathToReveal;
+    private readonly Action? _onClick;
     private bool _closing;
 
-    public ToastNotificationWindow(string title, string message, ToastKind kind = ToastKind.Info, string? filePathToReveal = null)
+    public ToastNotificationWindow(
+        string title,
+        string message,
+        ToastKind kind = ToastKind.Info,
+        string? filePathToReveal = null,
+        Action? onClick = null)
     {
         InitializeComponent();
 
         TitleText.Text = title;
         MessageText.Text = message;
         _filePathToReveal = filePathToReveal;
+        _onClick = onClick;
 
         AccentBar.Background = kind switch
         {
@@ -39,22 +46,28 @@ public partial class ToastNotificationWindow : Window
             _ => (Brush)FindResource("AccentBrush")
         };
 
-        if (!string.IsNullOrWhiteSpace(_filePathToReveal))
+        if (_onClick is not null || !string.IsNullOrWhiteSpace(_filePathToReveal))
         {
             RootBorder.Cursor = Cursors.Hand;
-            RootBorder.MouseLeftButtonUp += OnRevealClick;
+            RootBorder.MouseLeftButtonUp += OnToastClick;
         }
 
         _timer = new DispatcherTimer
         {
-            Interval = TimeSpan.FromMilliseconds(string.IsNullOrWhiteSpace(filePathToReveal) ? 2600 : 3800)
+            Interval = TimeSpan.FromMilliseconds(
+                _onClick is not null ? 6000 : string.IsNullOrWhiteSpace(filePathToReveal) ? 2600 : 3800)
         };
         _timer.Tick += (_, _) => BeginClose();
 
         Loaded += OnLoaded;
     }
 
-    public static void ShowToast(string title, string message, ToastKind kind = ToastKind.Info, string? filePathToReveal = null)
+    public static void ShowToast(
+        string title,
+        string message,
+        ToastKind kind = ToastKind.Info,
+        string? filePathToReveal = null,
+        Action? onClick = null)
     {
         Application.Current.Dispatcher.Invoke(() =>
         {
@@ -64,7 +77,7 @@ public partial class ToastNotificationWindow : Window
                 _current = null;
             }
 
-            var toast = new ToastNotificationWindow(title, message, kind, filePathToReveal);
+            var toast = new ToastNotificationWindow(title, message, kind, filePathToReveal, onClick);
             _current = toast;
             toast.Closed += (_, _) =>
             {
@@ -98,8 +111,15 @@ public partial class ToastNotificationWindow : Window
         BeginAnimation(OpacityProperty, fadeOut);
     }
 
-    private void OnRevealClick(object sender, MouseButtonEventArgs e)
+    private void OnToastClick(object sender, MouseButtonEventArgs e)
     {
+        if (_onClick is not null)
+        {
+            BeginClose();
+            _onClick();
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(_filePathToReveal)) return;
 
         try

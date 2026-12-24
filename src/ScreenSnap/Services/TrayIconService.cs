@@ -32,6 +32,7 @@ public sealed class TrayIconService : IDisposable
     public event EventHandler? TrayPopupRequested;
     public event EventHandler? HistoryRequested;
     public event EventHandler? OpenFolderRequested;
+    public event EventHandler? CheckUpdatesRequested;
     public event EventHandler? SettingsRequested;
     public event EventHandler? ExitRequested;
 
@@ -60,6 +61,7 @@ public sealed class TrayIconService : IDisposable
 
         _historyItem = CreateMenuItem("История…", () => HistoryRequested?.Invoke(this, EventArgs.Empty));
         var openFolderItem = CreateMenuItem("Открыть папку скриншотов", () => OpenFolderRequested?.Invoke(this, EventArgs.Empty));
+        var checkUpdatesItem = CreateMenuItem("Проверить обновления", () => CheckUpdatesRequested?.Invoke(this, EventArgs.Empty));
         var settingsItem = CreateMenuItem("Настройки…", () => SettingsRequested?.Invoke(this, EventArgs.Empty));
         var exitItem = CreateMenuItem("Выход", () => ExitRequested?.Invoke(this, EventArgs.Empty));
 
@@ -73,6 +75,7 @@ public sealed class TrayIconService : IDisposable
             _historyItem,
             openFolderItem,
             _themeMenu,
+            checkUpdatesItem,
             settingsItem,
             new ToolStripSeparator(),
             exitItem

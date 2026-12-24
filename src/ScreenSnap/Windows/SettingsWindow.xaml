@@ -210,7 +210,7 @@
                         <CheckBox x:Name="ShowNotificationsCheck" Content="Показывать уведомления о действиях" Margin="0,4,0,0" />
                         <CheckBox x:Name="RunAtStartupCheck" Content="Запускать ScreenSnap вместе с Windows" Margin="0,4,0,0" />
 
-                        <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,7,0,6" />
+                        <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,6,0,5" />
 
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -236,6 +236,33 @@
                                 <ComboBoxItem Content="50 снимков" Tag="50" />
                                 <ComboBoxItem Content="100 снимков" Tag="100" />
                             </ComboBox>
+                        </Grid>
+
+                        <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,6,0,5" />
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <CheckBox x:Name="AutoCheckUpdatesCheck"
+                                      Content="Проверять обновления автоматически"
+                                      VerticalAlignment="Center" />
+                            <TextBlock x:Name="VersionText"
+                                       Grid.Column="1"
+                                       Text="v1.0.0"
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource TextMutedBrush}"
+                                       VerticalAlignment="Center"
+                                       Margin="8,0" />
+                            <Button x:Name="CheckUpdatesButton"
+                                    Grid.Column="2"
+                                    Content="Проверить"
+                                    Style="{StaticResource DarkButton}"
+                                    Padding="10,4"
+                                    FontSize="12"
+                                    Click="OnCheckUpdatesClick" />
                         </Grid>
                     </StackPanel>
                 </Border>

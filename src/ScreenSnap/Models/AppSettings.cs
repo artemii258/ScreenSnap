@@ -26,6 +26,8 @@ public sealed class AppSettings
     public bool RunAtStartup { get; set; } = false;
     public bool EnableHistory { get; set; } = true;
     public int HistoryMaxItems { get; set; } = 30;
+    public bool AutoCheckUpdates { get; set; } = true;
+    public DateTime LastUpdateCheckUtc { get; set; } = DateTime.MinValue;
 
     public static string GetDefaultSaveDirectory()
     {
@@ -56,6 +58,8 @@ public sealed class AppSettings
         CopyToClipboardAfterSave = CopyToClipboardAfterSave,
         RunAtStartup = RunAtStartup,
         EnableHistory = EnableHistory,
-        HistoryMaxItems = HistoryMaxItems
+        HistoryMaxItems = HistoryMaxItems,
+        AutoCheckUpdates = AutoCheckUpdates,
+        LastUpdateCheckUtc = LastUpdateCheckUtc
     };
 }

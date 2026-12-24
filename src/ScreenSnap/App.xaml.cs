@@ -27,6 +27,7 @@ public partial class App : Application
     private SettingsService _settingsService = null!;
     private AppSettings _settings = null!;
     private ScreenshotHistoryService _historyService = null!;
+    private UpdateService _updateService = null!;
     private ScreenCaptureService _captureService = null!;
     private WindowEnumerator _windowEnumerator = null!;
     private GlobalHotkeyService _hotkeyService = null!;
@@ -34,6 +35,7 @@ public partial class App : Application
     private SettingsWindow? _openSettingsWindow;
     private HistoryWindow? _openHistoryWindow;
     private TrayPopupWindow? _openTrayPopup;
+    private UpdateDialogWindow? _openUpdateWindow;
     private DateTime _lastTrayPopupDeactivatedUtc = DateTime.MinValue;
     private bool _isCapturing;
     private bool _isShuttingDown;
@@ -106,6 +108,7 @@ public partial class App : Application
         _settingsService = new SettingsService();
         _settings = _settingsService.Load();
         _historyService = new ScreenshotHistoryService();
+        _updateService = new UpdateService();
         ThemeService.ApplyTheme(_settings.Theme);
 
         _captureService = new ScreenCaptureService();
@@ -122,6 +125,7 @@ public partial class App : Application
         };
         _trayService.HistoryRequested += (_, _) => OpenHistory();
         _trayService.OpenFolderRequested += (_, _) => OpenScreenshotsFolder();
+        _trayService.CheckUpdatesRequested += async (_, _) => await CheckForUpdatesInteractiveAsync();
         _trayService.SettingsRequested += (_, _) => OpenSettings();
         _trayService.ExitRequested += (_, _) => ExitApplication();
 
@@ -132,6 +136,7 @@ public partial class App : Application
         _hotkeyService.HistoryHotkeyPressed += (_, _) => OpenHistory();
 
         RegisterHotkeysAndWarnIfNeeded(showReadyBalloon: true);
+        _ = CheckForUpdatesInBackgroundAsync();
     }
 
     private void RegisterHotkeysAndWarnIfNeeded(bool showReadyBalloon = false)
@@ -419,7 +424,10 @@ public partial class App : Application
         // Temporarily unregister hotkeys while user edits them in Settings
         _hotkeyService.UnregisterAll();
 
-        var win = new SettingsWindow(_settings);
+        var win = new SettingsWindow(
+            _settings,
+            onCheckUpdatesAsync: CheckForUpdatesAsyncAndSaveTimestamp,
+            onUpdateFound: OpenUpdateDialog);
         _openSettingsWindow = win;
         win.Closed += (_, _) => _openSettingsWindow = null;
 
@@ -503,11 +511,128 @@ public partial class App : Application
         ToastNotificationWindow.ShowToast(title, message, kind, filePathToReveal);
     }
 
-    private void ExitApplication()
+    private async Task<UpdateCheckResult> CheckForUpdatesAsyncAndSaveTimestamp()
     {
-        if (_isShuttingDown) return;
-        _isShuttingDown = true;
+        UpdateCheckResult result = await _updateService.CheckForUpdatesAsync();
+        if (result.Status != UpdateCheckStatus.Failed)
+        {
+            _settings.LastUpdateCheckUtc = DateTime.UtcNow;
+            _settingsService.Save(_settings);
+        }
+        return result;
+    }
 
+    private async Task CheckForUpdatesInBackgroundAsync()
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5));
+            if (_isShuttingDown || !_settings.AutoCheckUpdates)
+                return;
+
+            if ((DateTime.UtcNow - _settings.LastUpdateCheckUtc) < TimeSpan.FromHours(12))
+                return;
+
+            UpdateCheckResult result = await CheckForUpdatesAsyncAndSaveTimestamp();
+            if (_isShuttingDown || result.Status != UpdateCheckStatus.UpdateAvailable || result.Update is null)
+                return;
+
+            ReleaseUpdateInfo update = result.Update;
+            string ver = UpdateService.FormatVersion(update.Version);
+            ToastNotificationWindow.ShowToast(
+                $"Доступно обновление v{ver}",
+                "Нажмите, чтобы просмотреть изменения и установить",
+                ToastKind.Info,
+                filePathToReveal: null,
+                onClick: () => OpenUpdateDialog(update));
+        }
+        catch
+        {
+            // Never surface background update check errors as crashes
+        }
+    }
+
+    private async Task CheckForUpdatesInteractiveAsync()
+    {
+        if (_isShuttingDown)
+            return;
+
+        UpdateCheckResult result = await CheckForUpdatesAsyncAndSaveTimestamp();
+        if (_isShuttingDown)
+            return;
+
+        switch (result.Status)
+        {
+            case UpdateCheckStatus.UpdateAvailable when result.Update is not null:
+                OpenUpdateDialog(result.Update);
+                break;
+            case UpdateCheckStatus.UpToDate:
+                ShowNotification(
+                    "Обновлений нет",
+                    $"Установлена последняя версия v{UpdateService.FormatVersion(UpdateService.GetCurrentAppVersion())}.",
+                    ToastKind.Success,
+                    null);
+                break;
+            case UpdateCheckStatus.Failed:
+                ShowNotification(
+                    "Ошибка проверки обновлений",
+                    result.ErrorMessage ?? "Не удалось связаться с GitHub.",
+                    ToastKind.Warning,
+                    null);
+                break;
+        }
+    }
+
+    private void OpenUpdateDialog(ReleaseUpdateInfo update)
+    {
+        if (_isShuttingDown)
+            return;
+
+        if (_openUpdateWindow is not null)
+        {
+            _openUpdateWindow.Activate();
+            return;
+        }
+
+        var win = new UpdateDialogWindow(update, _updateService, InstallUpdateAndExit);
+        _openUpdateWindow = win;
+        win.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_openUpdateWindow, win))
+                _openUpdateWindow = null;
+        };
+        win.Show();
+        win.Activate();
+    }
+
+    private void InstallUpdateAndExit(string installerPath)
+    {
+        if (_isShuttingDown)
+            return;
+
+        _isShuttingDown = true;
+        CloseOwnedWindows();
+        DisposeServicesAndMutex();
+
+        try
+        {
+            Process.Start(UpdateService.CreateSilentUpdateProcessStartInfo(installerPath));
+        }
+        catch (Exception ex)
+        {
+            LogUnhandledException(ex);
+            System.Windows.MessageBox.Show(
+                "Не удалось запустить установщик обновления: " + ex.Message,
+                "ScreenSnap — обновление",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+
+        Shutdown();
+    }
+
+    private void CloseOwnedWindows()
+    {
         if (_openSettingsWindow is not null)
         {
             try { _openSettingsWindow.Close(); } catch { }
@@ -526,20 +651,14 @@ public partial class App : Application
             _openHistoryWindow = null;
         }
 
-        _hotkeyService.Dispose();
-        _trayService.Dispose();
-        _sentryHandle?.Dispose();
-        _sentryHandle = null;
-        if (_singleInstanceMutex is not null)
+        if (_openUpdateWindow is not null)
         {
-            try { _singleInstanceMutex.ReleaseMutex(); } catch { }
-            _singleInstanceMutex.Dispose();
-            _singleInstanceMutex = null;
+            try { _openUpdateWindow.Close(); } catch { }
+            _openUpdateWindow = null;
         }
-        Shutdown();
     }
 
-    protected override void OnExit(ExitEventArgs e)
+    private void DisposeServicesAndMutex()
     {
         _hotkeyService?.Dispose();
         _trayService?.Dispose();
@@ -551,6 +670,21 @@ public partial class App : Application
             _singleInstanceMutex.Dispose();
             _singleInstanceMutex = null;
         }
+    }
+
+    private void ExitApplication()
+    {
+        if (_isShuttingDown) return;
+        _isShuttingDown = true;
+
+        CloseOwnedWindows();
+        DisposeServicesAndMutex();
+        Shutdown();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        DisposeServicesAndMutex();
         base.OnExit(e);
     }
 }

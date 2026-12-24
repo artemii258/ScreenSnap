@@ -1,0 +1,86 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version without leading v (e.g. 1.0.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Resolve version
+        id: ver
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $raw = "${{ github.event.inputs.version }}"
+          } else {
+            $raw = "${{ github.ref_name }}"
+          }
+          $version = $raw.Trim().TrimStart('v', 'V')
+          $tag = "v$version"
+          Write-Host "Building $tag ($version)"
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: Restore and test
+        shell: pwsh
+        run: |
+          dotnet restore ScreenSnap.sln
+          dotnet test ScreenSnap.sln -c Release --no-restore --nologo
+
+      - name: Publish single-file executable
+        shell: pwsh
+        run: |
+          dotnet publish src/ScreenSnap/ScreenSnap.csproj -c Release -r win-x64 --no-self-contained -p:PublishSingleFile=true -p:Version=${{ steps.ver.outputs.version }} -o publish --nologo
+
+      - name: Ensure Inno Setup is installed
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          "ISCC=$iscc" >> $env:GITHUB_ENV
+
+      - name: Build installer and SHA-256 checksum
+        shell: pwsh
+        run: |
+          & "$env:ISCC" /Q "/DMyAppVersion=${{ steps.ver.outputs.version }}" "installer\ScreenSnap.iss"
+          $setupPath = "installer\output\ScreenSnap-Setup.exe"
+          $hash = (Get-FileHash -Path $setupPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $line = "$hash  ScreenSnap-Setup.exe`n"
+          [System.IO.File]::WriteAllText("installer\output\ScreenSnap-Setup.exe.sha256", $line, (New-Object System.Text.UTF8Encoding($false)))
+          Write-Host "SHA256: $hash"
+
+      - name: Create or update GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.ver.outputs.tag }}"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag "installer\output\ScreenSnap-Setup.exe" "installer\output\ScreenSnap-Setup.exe.sha256" --clobber
+          } else {
+            gh release create $tag "installer\output\ScreenSnap-Setup.exe" "installer\output\ScreenSnap-Setup.exe.sha256" --title "ScreenSnap $tag" --generate-notes
+          }

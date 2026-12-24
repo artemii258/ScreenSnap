@@ -233,6 +233,18 @@ public sealed class WindowSmokeTests
                     AutoPositionNearCursor = false
                 };
                 ShowMeasureAndClose(trayPopulated);
+
+                var sampleUpdate = new ReleaseUpdateInfo(
+                    new Version(1, 2, 0, 0),
+                    "v1.2.0",
+                    "• Улучшено автообновление\n• Исправлены ошибки",
+                    "https://github.com/artemii258/ScreenSnap/releases/tag/v1.2.0",
+                    "https://github.com/artemii258/ScreenSnap/releases/download/v1.2.0/ScreenSnap-Setup.exe",
+                    "ScreenSnap-Setup.exe",
+                    2535441,
+                    ExpectedSha256: null,
+                    Sha256FileUrl: null);
+                ShowMeasureAndClose(new UpdateDialogWindow(sampleUpdate, new UpdateService(), _ => { }));
             }
             finally
             {
@@ -434,6 +446,15 @@ public sealed class WindowSmokeTests
                 Assert.Equal(settings.HistoryHotkey, historyHotkeyBox.Binding);
                 Assert.False(enableHistoryCheck.IsChecked == true);
                 Assert.True(saveButton.IsEnabled);
+
+                var autoUpdateCheck = (System.Windows.Controls.CheckBox)win.FindName("AutoCheckUpdatesCheck")!;
+                var versionText = (System.Windows.Controls.TextBlock)win.FindName("VersionText")!;
+                var checkUpdatesBtn = (System.Windows.Controls.Button)win.FindName("CheckUpdatesButton")!;
+                Assert.NotNull(autoUpdateCheck);
+                Assert.NotNull(versionText);
+                Assert.NotNull(checkUpdatesBtn);
+                Assert.True(autoUpdateCheck.IsChecked == true);
+                Assert.StartsWith("v", versionText.Text);
 
                 // Assign same binding as WindowPicker (Ctrl + Shift + W) -> must detect conflict and disable Save
                 historyHotkeyBox.Binding = new HotkeyBinding(System.Windows.Input.Key.W, ctrl: true, shift: true);

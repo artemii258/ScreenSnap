@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -13,14 +14,21 @@ namespace ScreenSnap.Windows;
 
 public partial class SettingsWindow : Window
 {
+    private readonly Func<Task<UpdateCheckResult>>? _onCheckUpdatesAsync;
+    private readonly Action<ReleaseUpdateInfo>? _onUpdateFound;
     private bool _loading;
 
     public AppSettings ResultSettings { get; private set; }
 
-    public SettingsWindow(AppSettings currentSettings)
+    public SettingsWindow(
+        AppSettings currentSettings,
+        Func<Task<UpdateCheckResult>>? onCheckUpdatesAsync = null,
+        Action<ReleaseUpdateInfo>? onUpdateFound = null)
     {
         InitializeComponent();
         ResultSettings = currentSettings.Clone();
+        _onCheckUpdatesAsync = onCheckUpdatesAsync;
+        _onUpdateFound = onUpdateFound;
 
         SourceInitialized += (_, _) => NativeMethods.ApplyWindowChromeTheme(this, ThemeService.IsDark);
 
@@ -62,8 +70,51 @@ public partial class SettingsWindow : Window
         SelectOrInsertHistoryLimit(s.HistoryMaxItems);
         HistoryLimitCombo.IsEnabled = s.EnableHistory;
 
+        AutoCheckUpdatesCheck.IsChecked = s.AutoCheckUpdates;
+        VersionText.Text = $"v{UpdateService.FormatVersion(UpdateService.GetCurrentAppVersion())}";
+
         UpdateFilePreview();
         ValidateHotkeyConflicts();
+    }
+
+    private async void OnCheckUpdatesClick(object sender, RoutedEventArgs e)
+    {
+        if (_onCheckUpdatesAsync is null)
+            return;
+
+        CheckUpdatesButton.IsEnabled = false;
+        CheckUpdatesButton.Content = "Проверка…";
+        try
+        {
+            UpdateCheckResult result = await _onCheckUpdatesAsync();
+            switch (result.Status)
+            {
+                case UpdateCheckStatus.UpdateAvailable when result.Update is not null:
+                    _onUpdateFound?.Invoke(result.Update);
+                    break;
+                case UpdateCheckStatus.UpToDate:
+                    MessageBox.Show(
+                        this,
+                        $"У вас установлена актуальная версия ScreenSnap (v{UpdateService.FormatVersion(UpdateService.GetCurrentAppVersion())}).",
+                        "Обновления",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                    break;
+                case UpdateCheckStatus.Failed:
+                    MessageBox.Show(
+                        this,
+                        result.ErrorMessage ?? "Не удалось проверить наличие обновлений.",
+                        "Ошибка проверки обновлений",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                    break;
+            }
+        }
+        finally
+        {
+            CheckUpdatesButton.Content = "Проверить";
+            CheckUpdatesButton.IsEnabled = true;
+        }
     }
 
     private void SelectOrInsertHistoryLimit(int maxItems)
@@ -276,7 +327,9 @@ public partial class SettingsWindow : Window
             ShowNotifications = ShowNotificationsCheck.IsChecked == true,
             RunAtStartup = RunAtStartupCheck.IsChecked == true,
             EnableHistory = EnableHistoryCheck.IsChecked == true,
-            HistoryMaxItems = GetSelectedHistoryLimit()
+            HistoryMaxItems = GetSelectedHistoryLimit(),
+            AutoCheckUpdates = AutoCheckUpdatesCheck.IsChecked == true,
+            LastUpdateCheckUtc = ResultSettings.LastUpdateCheckUtc
         };
 
         DialogResult = true;
