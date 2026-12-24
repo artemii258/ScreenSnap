@@ -1,0 +1,385 @@
+<Window x:Class="ScreenSnap.Windows.HistoryWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="История скриншотов — ScreenSnap"
+        Icon="pack://application:,,,/ScreenSnap;component/Assets/app.ico"
+        Width="810"
+        Height="610"
+        MinWidth="640"
+        MinHeight="420"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource BgBaseBrush}"
+        TextElement.Foreground="{DynamicResource TextPrimaryBrush}">
+    <Grid TextElement.Foreground="{DynamicResource TextPrimaryBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Header Bar -->
+        <Border Grid.Row="0"
+                Background="{DynamicResource BgSurfaceBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="18,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Path Data="{StaticResource IconHistory}"
+                          Width="18"
+                          Height="18"
+                          Stretch="Uniform"
+                          Stroke="{DynamicResource AccentBrush}"
+                          StrokeThickness="1.9"
+                          StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round"
+                          StrokeLineJoin="Round"
+                          VerticalAlignment="Center"
+                          Margin="0,0,9,0" />
+                    <TextBlock Text="История скриншотов"
+                               FontSize="15"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               VerticalAlignment="Center" />
+                    <Border Background="{DynamicResource BgElevatedBrush}"
+                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="8,2"
+                            Margin="10,0,0,0"
+                            VerticalAlignment="Center">
+                        <TextBlock x:Name="CountText"
+                                   Text="0 из 30"
+                                   FontSize="11.5"
+                                   FontWeight="Medium"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                    </Border>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Style="{StaticResource DarkButton}"
+                            Padding="11,6"
+                            Margin="0,0,8,0"
+                            ToolTip="Открыть папку сохранения скриншотов"
+                            Click="OnOpenFolderClick">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="{StaticResource IconFolder}"
+                                  Width="14"
+                                  Height="14"
+                                  Stretch="Uniform"
+                                  Stroke="{DynamicResource TextPrimaryBrush}"
+                                  StrokeThickness="1.7"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  VerticalAlignment="Center"
+                                  Margin="0,0,6,0" />
+                            <TextBlock Text="Папка скриншотов" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button x:Name="ClearHistoryButton"
+                            Style="{StaticResource DarkButton}"
+                            Padding="11,6"
+                            ToolTip="Удалить все записи из истории ScreenSnap"
+                            Click="OnClearHistoryClick">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="{StaticResource IconTrash}"
+                                  Width="14"
+                                  Height="14"
+                                  Stretch="Uniform"
+                                  Stroke="{DynamicResource DangerBrush}"
+                                  StrokeThickness="1.7"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  VerticalAlignment="Center"
+                                  Margin="0,0,6,0" />
+                            <TextBlock Text="Очистить историю" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Disabled History Notice Banner -->
+        <Border x:Name="DisabledBanner"
+                Grid.Row="1"
+                Margin="18,12,18,0"
+                Background="{DynamicResource BgSurfaceBrush}"
+                BorderBrush="{DynamicResource WarningBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="12,8"
+                Visibility="Collapsed">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="Сохранение истории отключено в настройках — новые скриншоты не записываются."
+                           FontSize="12.5"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           VerticalAlignment="Center"
+                           TextWrapping="Wrap" />
+                <Button x:Name="OpenSettingsBannerButton"
+                        Grid.Column="1"
+                        Content="Настройки…"
+                        Style="{StaticResource DarkButton}"
+                        Padding="10,4"
+                        FontSize="12"
+                        Margin="10,0,0,0"
+                        Click="OnOpenSettingsClick" />
+            </Grid>
+        </Border>
+
+        <!-- Empty State -->
+        <Grid x:Name="EmptyStatePanel" Grid.Row="2" Margin="24" Visibility="Collapsed">
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="430">
+                <Border Width="58"
+                        Height="58"
+                        CornerRadius="29"
+                        Background="{DynamicResource BgSurfaceBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        HorizontalAlignment="Center"
+                        Margin="0,0,0,14">
+                    <Path Data="{StaticResource IconHistory}"
+                          Width="26"
+                          Height="26"
+                          Stretch="Uniform"
+                          Stroke="{DynamicResource AccentBrush}"
+                          StrokeThickness="1.8"
+                          StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round"
+                          StrokeLineJoin="Round"
+                          HorizontalAlignment="Center"
+                          VerticalAlignment="Center" />
+                </Border>
+                <TextBlock Text="История пока пуста"
+                           FontSize="15.5"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           HorizontalAlignment="Center"
+                           Margin="0,0,0,6" />
+                <TextBlock Text="Скопированные, сохранённые и закреплённые скриншоты автоматически появятся здесь для быстрого копирования и повторного редактирования."
+                           FontSize="12.5"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           TextAlignment="Center"
+                           TextWrapping="Wrap" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Cards Grid -->
+        <ScrollViewer x:Name="HistoryScrollViewer"
+                      Grid.Row="2"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      Padding="18,14,6,14"
+                      TextElement.Foreground="{DynamicResource TextPrimaryBrush}">
+            <ItemsControl x:Name="CardsItemsControl" Focusable="False">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Width="352"
+                                Margin="0,0,14,14"
+                                Background="{DynamicResource BgSurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="10">
+                            <StackPanel>
+                                <!-- Thumbnail Preview (Double-click opens Editor) -->
+                                <Border Height="174"
+                                        Background="{DynamicResource BgViewportBrush}"
+                                        BorderBrush="{DynamicResource CanvasFrameBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="7"
+                                        ClipToBounds="True"
+                                        Cursor="Hand"
+                                        ToolTip="Двойной клик — открыть в редакторе"
+                                        Tag="{Binding}"
+                                        MouseLeftButtonDown="OnThumbnailMouseLeftButtonDown">
+                                    <Grid>
+                                        <Image Source="{Binding Thumbnail}"
+                                               Stretch="Uniform"
+                                               Margin="4"
+                                               RenderOptions.BitmapScalingMode="HighQuality" />
+                                        <Border HorizontalAlignment="Right"
+                                                VerticalAlignment="Bottom"
+                                                Margin="6"
+                                                CornerRadius="5"
+                                                Padding="7,2"
+                                                Background="{DynamicResource OverlayBadgeBgBrush}"
+                                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                                BorderThickness="1">
+                                            <TextBlock Text="{Binding DimensionsLabel}"
+                                                       FontSize="11"
+                                                       FontWeight="Medium"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Metadata Row -->
+                                <Grid Margin="2,8,2,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding TimeLabel}"
+                                               FontSize="12.5"
+                                               FontWeight="Medium"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               VerticalAlignment="Center" />
+                                    <Border Grid.Column="1"
+                                            Visibility="{Binding SavedFileVisibility}"
+                                            Background="{DynamicResource BgElevatedBrush}"
+                                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="5"
+                                            Padding="7,2">
+                                        <TextBlock Text="Сохранён"
+                                                   FontSize="11"
+                                                   FontWeight="Medium"
+                                                   Foreground="{DynamicResource SuccessBrush}" />
+                                    </Border>
+                                </Grid>
+
+                                <!-- Action Buttons -->
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Button Grid.Column="0"
+                                            Style="{StaticResource AccentButton}"
+                                            Padding="8,5"
+                                            FontSize="12"
+                                            Margin="0,0,5,0"
+                                            HorizontalAlignment="Stretch"
+                                            ToolTip="Скопировать в буфер обмена"
+                                            Tag="{Binding}"
+                                            Click="OnCardCopyClick">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Path Data="{StaticResource IconCopy}"
+                                                  Width="13"
+                                                  Height="13"
+                                                  Stretch="Uniform"
+                                                  Stroke="{DynamicResource AccentForegroundBrush}"
+                                                  StrokeThickness="1.8"
+                                                  StrokeStartLineCap="Round"
+                                                  StrokeEndLineCap="Round"
+                                                  StrokeLineJoin="Round"
+                                                  VerticalAlignment="Center"
+                                                  Margin="0,0,5,0" />
+                                            <TextBlock Text="Копировать" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button Grid.Column="1"
+                                            Style="{StaticResource DarkButton}"
+                                            Padding="8,5"
+                                            FontSize="12"
+                                            Margin="0,0,5,0"
+                                            HorizontalAlignment="Stretch"
+                                            ToolTip="Открыть снимок в редакторе"
+                                            Tag="{Binding}"
+                                            Click="OnCardEditClick">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Path Data="{StaticResource IconEdit}"
+                                                  Width="13"
+                                                  Height="13"
+                                                  Stretch="Uniform"
+                                                  Stroke="{DynamicResource TextPrimaryBrush}"
+                                                  StrokeThickness="1.7"
+                                                  StrokeStartLineCap="Round"
+                                                  StrokeEndLineCap="Round"
+                                                  StrokeLineJoin="Round"
+                                                  VerticalAlignment="Center"
+                                                  Margin="0,0,5,0" />
+                                            <TextBlock Text="Редактор" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button Grid.Column="2"
+                                            Style="{StaticResource DarkButton}"
+                                            Width="32"
+                                            Height="30"
+                                            Padding="0"
+                                            Margin="0,0,5,0"
+                                            ToolTip="Закрепить поверх всех окон"
+                                            Tag="{Binding}"
+                                            Click="OnCardPinClick">
+                                        <Path Data="{StaticResource IconPin}"
+                                              Width="14"
+                                              Height="14"
+                                              Stretch="Uniform"
+                                              Stroke="{DynamicResource TextPrimaryBrush}"
+                                              StrokeThickness="1.7"
+                                              StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round"
+                                              StrokeLineJoin="Round" />
+                                    </Button>
+
+                                    <Button Grid.Column="3"
+                                            Style="{StaticResource DarkButton}"
+                                            Width="32"
+                                            Height="30"
+                                            Padding="0"
+                                            Margin="0,0,5,0"
+                                            Visibility="{Binding SavedFileVisibility}"
+                                            ToolTip="{Binding SavedFileTooltip}"
+                                            Tag="{Binding}"
+                                            Click="OnCardRevealFileClick">
+                                        <Path Data="{StaticResource IconFolder}"
+                                              Width="14"
+                                              Height="14"
+                                              Stretch="Uniform"
+                                              Stroke="{DynamicResource TextPrimaryBrush}"
+                                              StrokeThickness="1.7"
+                                              StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round"
+                                              StrokeLineJoin="Round" />
+                                    </Button>
+
+                                    <Button Grid.Column="4"
+                                            Style="{StaticResource DarkButton}"
+                                            Width="32"
+                                            Height="30"
+                                            Padding="0"
+                                            ToolTip="Удалить из истории"
+                                            Tag="{Binding}"
+                                            Click="OnCardDeleteClick">
+                                        <Path Data="{StaticResource IconTrash}"
+                                              Width="14"
+                                              Height="14"
+                                              Stretch="Uniform"
+                                              Stroke="{DynamicResource DangerBrush}"
+                                              StrokeThickness="1.7"
+                                              StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round"
+                                              StrokeLineJoin="Round" />
+                                    </Button>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </Grid>
+</Window>

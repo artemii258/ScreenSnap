@@ -1,0 +1,251 @@
+<Window x:Class="ScreenSnap.Windows.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:ScreenSnap.Controls"
+        Title="Настройки — ScreenSnap"
+        Icon="pack://application:,,,/ScreenSnap;component/Assets/app.ico"
+        Width="570"
+        MaxHeight="820"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource BgBaseBrush}"
+        TextElement.Foreground="{DynamicResource TextPrimaryBrush}">
+    <Grid Margin="16,10,16,12" TextElement.Foreground="{DynamicResource TextPrimaryBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+                <!-- Section: Hotkeys -->
+                <Border Background="{DynamicResource BgSurfaceBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="13,8">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,4">
+                            <TextBlock Text="Горячие клавиши"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                       FontSize="13.5"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center" />
+                            <Button Content="По умолчанию"
+                                    Style="{StaticResource DarkButton}"
+                                    Padding="10,3"
+                                    FontSize="11.5"
+                                    HorizontalAlignment="Right"
+                                    Click="OnResetHotkeysClick" />
+                        </Grid>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="205" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="33" />
+                                <RowDefinition Height="33" />
+                                <RowDefinition Height="33" />
+                                <RowDefinition Height="33" />
+                                <RowDefinition Height="33" />
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Text="Снимок области" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <controls:HotkeyBox x:Name="RegionHotkeyBox" Grid.Row="0" Grid.Column="1" MinHeight="28" Padding="9,2" Margin="0,2" Style="{StaticResource DarkTextBox}" />
+
+                            <TextBlock Grid.Row="1" Text="Выбор окна (мышкой)" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <controls:HotkeyBox x:Name="WindowPickerHotkeyBox" Grid.Row="1" Grid.Column="1" MinHeight="28" Padding="9,2" Margin="0,2" Style="{StaticResource DarkTextBox}" />
+
+                            <TextBlock Grid.Row="2" Text="Активное окно" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <controls:HotkeyBox x:Name="ActiveWindowHotkeyBox" Grid.Row="2" Grid.Column="1" MinHeight="28" Padding="9,2" Margin="0,2" Style="{StaticResource DarkTextBox}" />
+
+                            <TextBlock Grid.Row="3" Text="Весь экран" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <controls:HotkeyBox x:Name="FullScreenHotkeyBox" Grid.Row="3" Grid.Column="1" MinHeight="28" Padding="9,2" Margin="0,2" Style="{StaticResource DarkTextBox}" />
+
+                            <TextBlock Grid.Row="4" Text="История скриншотов" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <controls:HotkeyBox x:Name="HistoryHotkeyBox" Grid.Row="4" Grid.Column="1" MinHeight="28" Padding="9,2" Margin="0,2" Style="{StaticResource DarkTextBox}" />
+                        </Grid>
+
+                        <TextBlock Text="Кликните на поле и нажмите комбинацию. Backspace — очистить, Esc — отменить."
+                                   FontSize="11"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   Margin="0,4,0,0" />
+
+                        <TextBlock x:Name="ConflictWarningText"
+                                   FontSize="12"
+                                   FontWeight="Medium"
+                                   Foreground="{DynamicResource DangerBrush}"
+                                   Margin="0,4,0,0"
+                                   Visibility="Collapsed"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Section: Saving -->
+                <Border Margin="0,7,0,0"
+                        Background="{DynamicResource BgSurfaceBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="13,8">
+                    <StackPanel>
+                        <TextBlock Text="Сохранение файлов"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                   FontSize="13.5"
+                                   FontWeight="SemiBold"
+                                   Margin="0,0,0,4" />
+
+                        <TextBlock Text="Папка по умолчанию" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="SaveDirTextBox" MinHeight="30" Style="{StaticResource DarkTextBox}" />
+                            <Button Grid.Column="1"
+                                    Content="Обзор…"
+                                    Style="{StaticResource DarkButton}"
+                                    MinHeight="30"
+                                    Padding="12,4"
+                                    Margin="8,0,0,0"
+                                    Click="OnBrowseFolderClick" />
+                        </Grid>
+
+                        <Grid Margin="0,6,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="120" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,10,0">
+                                <TextBlock Text="Шаблон имени файла" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2" />
+                                <TextBox x:Name="FilePatternTextBox" MinHeight="30" Style="{StaticResource DarkTextBox}" TextChanged="OnFilePreviewChanged" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="Формат" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2" />
+                                <ComboBox x:Name="FormatComboBox" MinHeight="30" Style="{StaticResource DarkComboBox}" SelectionChanged="OnFormatChanged">
+                                    <ComboBoxItem Content="PNG" Tag="Png" />
+                                    <ComboBoxItem Content="JPEG" Tag="Jpeg" />
+                                    <ComboBoxItem Content="BMP" Tag="Bmp" />
+                                </ComboBox>
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock x:Name="FilePreviewText"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   Margin="0,3,0,0" />
+
+                        <StackPanel x:Name="JpegQualityPanel" Orientation="Horizontal" Margin="0,6,0,0" Visibility="Collapsed">
+                            <TextBlock Text="Качество JPEG:" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                            <Slider x:Name="JpegQualitySlider"
+                                    Style="{StaticResource DarkSlider}"
+                                    Width="180"
+                                    Minimum="50"
+                                    Maximum="100"
+                                    IsSnapToTickEnabled="True"
+                                    TickFrequency="1"
+                                    ValueChanged="OnJpegQualityChanged" />
+                            <TextBlock x:Name="JpegQualityLabel"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                       VerticalAlignment="Center"
+                                       Margin="10,0,0,0" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Section: Behavior, Theme & History -->
+                <Border Margin="0,7,0,0"
+                        Background="{DynamicResource BgSurfaceBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="13,8">
+                    <StackPanel>
+                        <TextBlock Text="Оформление, поведение и история"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                   FontSize="13.5"
+                                   FontWeight="SemiBold"
+                                   Margin="0,0,0,4" />
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="230" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="33" />
+                                <RowDefinition Height="33" />
+                                <RowDefinition Height="33" />
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Text="Тема оформления" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <ComboBox x:Name="ThemeCombo" Grid.Row="0" Grid.Column="1" Margin="0,2" Style="{StaticResource DarkComboBox}" SelectionChanged="OnThemeChanged">
+                                <ComboBoxItem Content="Как в системе (авто)" Tag="System" />
+                                <ComboBoxItem Content="Светлая (Catppuccin Latte)" Tag="Light" />
+                                <ComboBoxItem Content="Тёмная (Catppuccin Mocha)" Tag="Dark" />
+                            </ComboBox>
+
+                            <TextBlock Grid.Row="1" Text="После выделения области" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <ComboBox x:Name="AfterRegionCombo" Grid.Row="1" Grid.Column="1" Margin="0,2" Style="{StaticResource DarkComboBox}">
+                                <ComboBoxItem Content="Сразу в редактор" Tag="OpenEditor" />
+                                <ComboBoxItem Content="Быстрая панель" Tag="ShowQuickToolbar" />
+                                <ComboBoxItem Content="Копировать в буфер" Tag="CopyToClipboard" />
+                                <ComboBoxItem Content="Сохранить в файл" Tag="SaveToFile" />
+                            </ComboBox>
+
+                            <TextBlock Grid.Row="2" Text="После снимка окна / экрана" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <ComboBox x:Name="AfterInstantCombo" Grid.Row="2" Grid.Column="1" Margin="0,2" Style="{StaticResource DarkComboBox}">
+                                <ComboBoxItem Content="Открыть редактор" Tag="OpenEditor" />
+                                <ComboBoxItem Content="Копировать в буфер" Tag="CopyToClipboard" />
+                                <ComboBoxItem Content="Сохранить в файл" Tag="SaveToFile" />
+                            </ComboBox>
+                        </Grid>
+
+                        <CheckBox x:Name="AllMonitorsCheck" Content="«Весь экран» захватывает все мониторы" Margin="0,6,0,0" />
+                        <CheckBox x:Name="CopyOnSaveCheck" Content="Копировать в буфер обмена при сохранении файла" Margin="0,4,0,0" />
+                        <CheckBox x:Name="ShowNotificationsCheck" Content="Показывать уведомления о действиях" Margin="0,4,0,0" />
+                        <CheckBox x:Name="RunAtStartupCheck" Content="Запускать ScreenSnap вместе с Windows" Margin="0,4,0,0" />
+
+                        <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,7,0,6" />
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="140" />
+                            </Grid.ColumnDefinitions>
+                            <CheckBox x:Name="EnableHistoryCheck"
+                                      Content="Сохранять историю скриншотов"
+                                      VerticalAlignment="Center"
+                                      Checked="OnEnableHistoryChanged"
+                                      Unchecked="OnEnableHistoryChanged" />
+                            <TextBlock Grid.Column="1"
+                                       Text="Хранить:"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       VerticalAlignment="Center"
+                                       Margin="10,0,8,0" />
+                            <ComboBox x:Name="HistoryLimitCombo"
+                                      Grid.Column="2"
+                                      Style="{StaticResource DarkComboBox}">
+                                <ComboBoxItem Content="10 снимков" Tag="10" />
+                                <ComboBoxItem Content="30 снимков" Tag="30" />
+                                <ComboBoxItem Content="50 снимков" Tag="50" />
+                                <ComboBoxItem Content="100 снимков" Tag="100" />
+                            </ComboBox>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Actions (pinned footer always visible) -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+            <Button Content="Отмена" Style="{StaticResource DarkButton}" MinWidth="96" Margin="0,0,8,0" Click="OnCancelClick" />
+            <Button x:Name="SaveButton" Content="Сохранить" Style="{StaticResource AccentButton}" MinWidth="112" Click="OnSaveClick" />
+        </StackPanel>
+    </Grid>
+</Window>

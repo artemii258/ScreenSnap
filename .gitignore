@@ -1,0 +1,16 @@
+# .NET / Visual Studio build outputs
+bin/
+obj/
+publish/
+installer/output/
+*.user
+*.suo
+*.cache
+*.tmp
+*.log
+.vs/
+.vscode/
+
+# OS files
+Thumbs.db
+Desktop.ini

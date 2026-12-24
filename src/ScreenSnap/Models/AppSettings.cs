@@ -1,0 +1,61 @@
+using System;
+using System.IO;
+using System.Windows.Input;
+
+namespace ScreenSnap.Models;
+
+public sealed class AppSettings
+{
+    public HotkeyBinding RegionHotkey { get; set; } = new(Key.Snapshot);
+    public HotkeyBinding WindowPickerHotkey { get; set; } = new(Key.W, ctrl: true, shift: true);
+    public HotkeyBinding ActiveWindowHotkey { get; set; } = new(Key.Snapshot, alt: true);
+    public HotkeyBinding FullScreenHotkey { get; set; } = new(Key.Snapshot, ctrl: true);
+    public HotkeyBinding HistoryHotkey { get; set; } = new(Key.H, ctrl: true, shift: true);
+
+    public string SaveDirectory { get; set; } = GetDefaultSaveDirectory();
+    public string FileNamePattern { get; set; } = "Screenshot_yyyy-MM-dd_HH-mm-ss";
+    public SaveImageFormat ImageFormat { get; set; } = SaveImageFormat.Png;
+    public int JpegQuality { get; set; } = 92;
+
+    public AfterCaptureAction AfterRegionCapture { get; set; } = AfterCaptureAction.OpenEditor;
+    public AfterCaptureAction AfterInstantCapture { get; set; } = AfterCaptureAction.OpenEditor;
+    public AppTheme Theme { get; set; } = AppTheme.System;
+    public bool FullScreenCapturesAllMonitors { get; set; } = false;
+    public bool ShowNotifications { get; set; } = true;
+    public bool CopyToClipboardAfterSave { get; set; } = false;
+    public bool RunAtStartup { get; set; } = false;
+    public bool EnableHistory { get; set; } = true;
+    public int HistoryMaxItems { get; set; } = 30;
+
+    public static string GetDefaultSaveDirectory()
+    {
+        var pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+        if (string.IsNullOrWhiteSpace(pictures))
+        {
+            pictures = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        }
+        return Path.Combine(pictures, "ScreenSnap");
+    }
+
+    public AppSettings Clone() => new()
+    {
+        RegionHotkey = RegionHotkey.Clone(),
+        WindowPickerHotkey = WindowPickerHotkey.Clone(),
+        ActiveWindowHotkey = ActiveWindowHotkey.Clone(),
+        FullScreenHotkey = FullScreenHotkey.Clone(),
+        HistoryHotkey = HistoryHotkey.Clone(),
+        SaveDirectory = SaveDirectory,
+        FileNamePattern = FileNamePattern,
+        ImageFormat = ImageFormat,
+        JpegQuality = JpegQuality,
+        AfterRegionCapture = AfterRegionCapture,
+        AfterInstantCapture = AfterInstantCapture,
+        Theme = Theme,
+        FullScreenCapturesAllMonitors = FullScreenCapturesAllMonitors,
+        ShowNotifications = ShowNotifications,
+        CopyToClipboardAfterSave = CopyToClipboardAfterSave,
+        RunAtStartup = RunAtStartup,
+        EnableHistory = EnableHistory,
+        HistoryMaxItems = HistoryMaxItems
+    };
+}
