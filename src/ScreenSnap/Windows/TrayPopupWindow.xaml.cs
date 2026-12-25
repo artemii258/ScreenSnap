@@ -30,6 +30,8 @@ public partial class TrayPopupWindow : Window
     private readonly Action _onExitRequested;
     private readonly Action<BitmapSource> _onEditRequested;
     private readonly Action<string, string, ToastKind, string?> _onNotify;
+    private readonly ReleaseUpdateInfo? _availableUpdate;
+    private readonly Action<ReleaseUpdateInfo>? _onUpdateRequested;
     private bool _isClosing;
 
     public bool AutoPositionNearCursor { get; set; } = true;
@@ -45,7 +47,9 @@ public partial class TrayPopupWindow : Window
         Action onSettingsRequested,
         Action onExitRequested,
         Action<BitmapSource> onEditRequested,
-        Action<string, string, ToastKind, string?> onNotify)
+        Action<string, string, ToastKind, string?> onNotify,
+        ReleaseUpdateInfo? availableUpdate = null,
+        Action<ReleaseUpdateInfo>? onUpdateRequested = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(historyService);
@@ -70,9 +74,12 @@ public partial class TrayPopupWindow : Window
         _onExitRequested = onExitRequested;
         _onEditRequested = onEditRequested;
         _onNotify = onNotify;
+        _availableUpdate = availableUpdate;
+        _onUpdateRequested = onUpdateRequested;
 
         ApplyHotkeyLabels();
         UpdateThemeIcon(ThemeService.IsDark);
+        ApplyUpdateBanner();
         PopulateRecentThumbnails();
 
         ThemeService.ThemeChanged += OnThemeChanged;
@@ -140,6 +147,28 @@ public partial class TrayPopupWindow : Window
         ThemeToggleButton.ToolTip = isDark
             ? "Переключить на светлую тему (Latte)"
             : "Переключить на тёмную тему (Mocha)";
+    }
+
+    private void ApplyUpdateBanner()
+    {
+        if (_availableUpdate is not null && _onUpdateRequested is not null)
+        {
+            UpdateBannerText.Text = $"Доступно обновление v{UpdateService.FormatVersion(_availableUpdate.Version)}";
+            UpdateBannerButton.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            UpdateBannerButton.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void OnUpdateBannerClick(object sender, RoutedEventArgs e)
+    {
+        if (_availableUpdate is null || _onUpdateRequested is null)
+            return;
+
+        Dismiss();
+        _onUpdateRequested(_availableUpdate);
     }
 
     private void PopulateRecentThumbnails()

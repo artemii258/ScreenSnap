@@ -1,6 +1,6 @@
 #define MyAppName "ScreenSnap"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+  #define MyAppVersion "1.0.2"
 #endif
 #define MyAppPublisher "ScreenSnap"
 #define MyAppExeName "ScreenSnap.exe"

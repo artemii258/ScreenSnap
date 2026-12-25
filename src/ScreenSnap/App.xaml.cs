@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Forms;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Sentry;
 using ScreenSnap.Models;
 using ScreenSnap.Native;
@@ -36,6 +37,10 @@ public partial class App : Application
     private HistoryWindow? _openHistoryWindow;
     private TrayPopupWindow? _openTrayPopup;
     private UpdateDialogWindow? _openUpdateWindow;
+    private DispatcherTimer? _updateCheckTimer;
+    private ReleaseUpdateInfo? _pendingUpdate;
+    private Version? _lastNotifiedUpdateVersion;
+    private bool _isCheckingUpdates;
     private DateTime _lastTrayPopupDeactivatedUtc = DateTime.MinValue;
     private bool _isCapturing;
     private bool _isShuttingDown;
@@ -136,7 +141,10 @@ public partial class App : Application
         _hotkeyService.HistoryHotkeyPressed += (_, _) => OpenHistory();
 
         RegisterHotkeysAndWarnIfNeeded(showReadyBalloon: true);
-        _ = CheckForUpdatesInBackgroundAsync();
+        _updateCheckTimer = new DispatcherTimer { Interval = TimeSpan.FromHours(1) };
+        _updateCheckTimer.Tick += async (_, _) => await CheckForUpdatesIfDueAsync();
+        _updateCheckTimer.Start();
+        _ = CheckForUpdatesOnStartupAsync();
     }
 
     private void RegisterHotkeysAndWarnIfNeeded(bool showReadyBalloon = false)
@@ -351,7 +359,9 @@ public partial class App : Application
             onSettingsRequested: OpenSettings,
             onExitRequested: ExitApplication,
             onEditRequested: OpenEditor,
-            onNotify: ShowNotification);
+            onNotify: ShowNotification,
+            availableUpdate: _pendingUpdate,
+            onUpdateRequested: OpenUpdateDialog);
 
         _openTrayPopup = win;
         win.Closed += (_, _) =>
@@ -514,41 +524,69 @@ public partial class App : Application
     private async Task<UpdateCheckResult> CheckForUpdatesAsyncAndSaveTimestamp()
     {
         UpdateCheckResult result = await _updateService.CheckForUpdatesAsync();
-        if (result.Status != UpdateCheckStatus.Failed)
+        if (result.Status == UpdateCheckStatus.UpdateAvailable && result.Update is not null)
         {
+            _pendingUpdate = result.Update;
+            _settings.LastUpdateCheckUtc = DateTime.UtcNow;
+            _settingsService.Save(_settings);
+        }
+        else if (result.Status == UpdateCheckStatus.UpToDate)
+        {
+            _pendingUpdate = null;
             _settings.LastUpdateCheckUtc = DateTime.UtcNow;
             _settingsService.Save(_settings);
         }
         return result;
     }
 
-    private async Task CheckForUpdatesInBackgroundAsync()
+    private async Task CheckForUpdatesOnStartupAsync()
     {
         try
         {
             await Task.Delay(TimeSpan.FromSeconds(5));
-            if (_isShuttingDown || !_settings.AutoCheckUpdates)
-                return;
+            await CheckForUpdatesIfDueAsync();
+        }
+        catch
+        {
+            // Never surface background update check errors as crashes
+        }
+    }
 
-            if ((DateTime.UtcNow - _settings.LastUpdateCheckUtc) < TimeSpan.FromHours(12))
-                return;
+    private async Task CheckForUpdatesIfDueAsync()
+    {
+        if (_isShuttingDown || !_settings.AutoCheckUpdates || _isCheckingUpdates)
+            return;
 
+        if ((DateTime.UtcNow - _settings.LastUpdateCheckUtc) < TimeSpan.FromHours(12))
+            return;
+
+        _isCheckingUpdates = true;
+        try
+        {
             UpdateCheckResult result = await CheckForUpdatesAsyncAndSaveTimestamp();
             if (_isShuttingDown || result.Status != UpdateCheckStatus.UpdateAvailable || result.Update is null)
                 return;
 
             ReleaseUpdateInfo update = result.Update;
-            string ver = UpdateService.FormatVersion(update.Version);
-            ToastNotificationWindow.ShowToast(
-                $"Доступно обновление v{ver}",
-                "Нажмите, чтобы просмотреть изменения и установить",
-                ToastKind.Info,
-                filePathToReveal: null,
-                onClick: () => OpenUpdateDialog(update));
+            if (_lastNotifiedUpdateVersion != update.Version)
+            {
+                _lastNotifiedUpdateVersion = update.Version;
+                string ver = UpdateService.FormatVersion(update.Version);
+                ToastNotificationWindow.ShowToast(
+                    $"Доступно обновление v{ver}",
+                    "Нажмите, чтобы просмотреть изменения и установить",
+                    ToastKind.Info,
+                    filePathToReveal: null,
+                    onClick: () => OpenUpdateDialog(update));
+            }
         }
         catch
         {
             // Never surface background update check errors as crashes
+        }
+        finally
+        {
+            _isCheckingUpdates = false;
         }
     }
 
@@ -660,6 +698,8 @@ public partial class App : Application
 
     private void DisposeServicesAndMutex()
     {
+        _updateCheckTimer?.Stop();
+        _updateCheckTimer = null;
         _hotkeyService?.Dispose();
         _trayService?.Dispose();
         _sentryHandle?.Dispose();

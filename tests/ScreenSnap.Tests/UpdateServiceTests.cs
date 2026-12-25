@@ -276,6 +276,105 @@ public sealed class UpdateServiceTests
     }
 
     [Fact]
+    public async Task CheckForUpdatesAsync_WhenApiReturns403RateLimit_FallsBackToReleasesLatestRedirectAndReturnsUpdate()
+    {
+        // Case 1: explicit 302 Location redirect
+        var handler302 = new StubHttpMessageHandler(req =>
+        {
+            string url = req.RequestUri!.ToString();
+            if (url.StartsWith("https://api.github.com/", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HttpResponseMessage(HttpStatusCode.Forbidden);
+            }
+            if (url == "https://github.com/artemii258/ScreenSnap/releases/latest")
+            {
+                var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                redirect.Headers.Location = new Uri("https://github.com/artemii258/ScreenSnap/releases/tag/v1.2.0");
+                return redirect;
+            }
+            if (req.Method == HttpMethod.Head && url == "https://github.com/artemii258/ScreenSnap/releases/download/v1.2.0/ScreenSnap-Setup.exe")
+            {
+                var ok = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Array.Empty<byte>()) };
+                ok.Content.Headers.ContentLength = 2581234;
+                return ok;
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using (var http = new HttpClient(handler302))
+        {
+            var service = new UpdateService(http, new Version(1, 0, 0, 0));
+            UpdateCheckResult result = await service.CheckForUpdatesAsync();
+
+            Assert.Equal(UpdateCheckStatus.UpdateAvailable, result.Status);
+            Assert.NotNull(result.Update);
+            Assert.Equal(new Version(1, 2, 0, 0), result.Update!.Version);
+            Assert.Equal("v1.2.0", result.Update.TagName);
+            Assert.Equal("https://github.com/artemii258/ScreenSnap/releases/download/v1.2.0/ScreenSnap-Setup.exe", result.Update.InstallerDownloadUrl);
+            Assert.Equal("https://github.com/artemii258/ScreenSnap/releases/download/v1.2.0/ScreenSnap-Setup.exe.sha256", result.Update.Sha256FileUrl);
+            Assert.Equal(2581234, result.Update.InstallerSizeBytes);
+        }
+
+        // Case 2: HttpClient auto-followed redirect (200 OK with final RequestMessage.RequestUri)
+        var handlerFollowed = new StubHttpMessageHandler(req =>
+        {
+            string url = req.RequestUri!.ToString();
+            if (url.StartsWith("https://api.github.com/", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HttpResponseMessage(HttpStatusCode.Forbidden);
+            }
+            if (url == "https://github.com/artemii258/ScreenSnap/releases/latest")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    RequestMessage = new HttpRequestMessage(HttpMethod.Get, "https://github.com/artemii258/ScreenSnap/releases/tag/v1.3.0")
+                };
+            }
+            if (req.Method == HttpMethod.Head && url == "https://github.com/artemii258/ScreenSnap/releases/download/v1.3.0/ScreenSnap-Setup.exe")
+            {
+                var ok = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Array.Empty<byte>()) };
+                ok.Content.Headers.ContentLength = 123456;
+                return ok;
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using (var http = new HttpClient(handlerFollowed))
+        {
+            var service = new UpdateService(http, new Version(1, 0, 0, 0));
+            UpdateCheckResult result = await service.CheckForUpdatesAsync();
+
+            Assert.Equal(UpdateCheckStatus.UpdateAvailable, result.Status);
+            Assert.Equal(new Version(1, 3, 0, 0), result.Update!.Version);
+            Assert.Equal(123456, result.Update.InstallerSizeBytes);
+        }
+    }
+
+    [Theory]
+    [InlineData("https://github.com/artemii258/ScreenSnap/releases/tag/v1.0.0")]
+    [InlineData("https://github.com/artemii258/ScreenSnap/releases")]
+    public async Task CheckForUpdatesAsync_WhenApiReturns429AndFallbackShowsSameVersionOrNoReleases_ReturnsUpToDate(string redirectLocation)
+    {
+        var handler = new StubHttpMessageHandler(req =>
+        {
+            if (req.RequestUri!.ToString().StartsWith("https://api.github.com/", StringComparison.OrdinalIgnoreCase))
+                return new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+
+            var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+            redirect.Headers.Location = new Uri(redirectLocation);
+            return redirect;
+        });
+
+        using var http = new HttpClient(handler);
+        var service = new UpdateService(http, new Version(1, 0, 0, 0));
+
+        UpdateCheckResult result = await service.CheckForUpdatesAsync();
+
+        Assert.Equal(UpdateCheckStatus.UpToDate, result.Status);
+        Assert.Null(result.Update);
+    }
+
+    [Fact]
     public void AppSettings_AutoCheckUpdates_DefaultsTrue_AndCloneAndSettingsServiceRoundTrip()
     {
         var defaults = new AppSettings();

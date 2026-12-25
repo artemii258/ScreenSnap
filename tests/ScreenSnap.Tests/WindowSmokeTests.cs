@@ -642,6 +642,82 @@ public sealed class WindowSmokeTests
     }
 
     [Fact]
+    public void TrayPopupWindow_WhenUpdateAvailable_ShowsUpdateBannerAndInvokesCallback()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "ScreenSnapTrayUpdate_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            RunOnSta(() =>
+            {
+                var settings = new AppSettings { Theme = AppTheme.Dark };
+                var historyService = new ScreenshotHistoryService(Path.Combine(tempDir, "history"));
+
+                // Without pending update -> banner is collapsed
+                var noUpdateWin = new TrayPopupWindow(
+                    settings,
+                    historyService,
+                    _ => { }, () => { }, () => { }, () => { }, () => { }, () => { }, _ => { }, (_, _, _, _) => { })
+                {
+                    AutoPositionNearCursor = false,
+                    Left = -10000,
+                    Top = -10000,
+                    ShowActivated = false
+                };
+                noUpdateWin.Show();
+                noUpdateWin.UpdateLayout();
+                var hiddenBanner = (System.Windows.Controls.Button)noUpdateWin.FindName("UpdateBannerButton")!;
+                Assert.Equal(Visibility.Collapsed, hiddenBanner.Visibility);
+                noUpdateWin.Close();
+
+                // With pending update -> banner is visible, shows version, closes popup and invokes callback
+                var update = new ReleaseUpdateInfo(
+                    new Version(1, 2, 0, 0),
+                    "v1.2.0",
+                    "notes",
+                    "https://github.com/artemii258/ScreenSnap/releases/tag/v1.2.0",
+                    "https://github.com/artemii258/ScreenSnap/releases/download/v1.2.0/ScreenSnap-Setup.exe",
+                    "ScreenSnap-Setup.exe",
+                    2581234,
+                    ExpectedSha256: null,
+                    Sha256FileUrl: null);
+
+                ReleaseUpdateInfo? clickedUpdate = null;
+                bool closed = false;
+                var updateWin = new TrayPopupWindow(
+                    settings,
+                    historyService,
+                    _ => { }, () => { }, () => { }, () => { }, () => { }, () => { }, _ => { }, (_, _, _, _) => { },
+                    availableUpdate: update,
+                    onUpdateRequested: info => clickedUpdate = info)
+                {
+                    AutoPositionNearCursor = false,
+                    Left = -10000,
+                    Top = -10000,
+                    ShowActivated = false
+                };
+                updateWin.Closed += (_, _) => closed = true;
+                updateWin.Show();
+                updateWin.UpdateLayout();
+
+                var bannerBtn = (System.Windows.Controls.Button)updateWin.FindName("UpdateBannerButton")!;
+                var bannerText = (System.Windows.Controls.TextBlock)updateWin.FindName("UpdateBannerText")!;
+                Assert.Equal(Visibility.Visible, bannerBtn.Visibility);
+                Assert.Contains("v1.2.0", bannerText.Text);
+
+                bannerBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Assert.Same(update, clickedUpdate);
+                Assert.True(closed);
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void EditorWindow_SmallScreenshot_CopyButtonFitsInsideWindowBounds()
     {
         RunOnSta(() =>

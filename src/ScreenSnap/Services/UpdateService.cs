@@ -121,6 +121,11 @@ public sealed class UpdateService
                 return new UpdateCheckResult(UpdateCheckStatus.UpToDate);
             }
 
+            if (response.StatusCode == HttpStatusCode.Forbidden || response.StatusCode == HttpStatusCode.TooManyRequests)
+            {
+                return await CheckViaReleasesRedirectFallbackAsync(ct).ConfigureAwait(false);
+            }
+
             if (!response.IsSuccessStatusCode)
             {
                 return new UpdateCheckResult(
@@ -234,6 +239,93 @@ public sealed class UpdateService
         {
             return new UpdateCheckResult(UpdateCheckStatus.Failed, ErrorMessage: ex.Message);
         }
+    }
+
+    private async Task<UpdateCheckResult> CheckViaReleasesRedirectFallbackAsync(CancellationToken ct)
+    {
+        var latestUri = new Uri($"https://github.com/{_owner}/{_repo}/releases/latest");
+        using var request = new HttpRequestMessage(HttpMethod.Get, latestUri);
+        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("ScreenSnap", FormatVersion(_currentVersion)));
+
+        using HttpResponseMessage response = await _httpClient
+            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
+            .ConfigureAwait(false);
+
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return new UpdateCheckResult(UpdateCheckStatus.UpToDate);
+        }
+
+        Uri? targetUri = response.Headers.Location is not null
+            ? (response.Headers.Location.IsAbsoluteUri ? response.Headers.Location : new Uri(latestUri, response.Headers.Location))
+            : response.RequestMessage?.RequestUri;
+
+        if (targetUri is null || !IsTrustedDownloadUri(targetUri.ToString()))
+        {
+            return new UpdateCheckResult(
+                UpdateCheckStatus.Failed,
+                ErrorMessage: "Не удалось получить ссылку на последний релиз GitHub.");
+        }
+
+        const string marker = "/releases/tag/";
+        string path = targetUri.AbsolutePath;
+        int idx = path.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0)
+        {
+            // Redirected to /releases (no releases published yet)
+            return new UpdateCheckResult(UpdateCheckStatus.UpToDate);
+        }
+
+        string tagName = Uri.UnescapeDataString(path[(idx + marker.Length)..].TrimEnd('/'));
+        if (!TryParseNormalizedVersion(tagName, out Version latestVersion))
+        {
+            return new UpdateCheckResult(
+                UpdateCheckStatus.Failed,
+                ErrorMessage: "Не удалось распознать номер версии последнего релиза.");
+        }
+
+        if (latestVersion <= _currentVersion)
+        {
+            return new UpdateCheckResult(UpdateCheckStatus.UpToDate);
+        }
+
+        string escapedTag = Uri.EscapeDataString(tagName);
+        string installerUrl = $"https://github.com/{_owner}/{_repo}/releases/download/{escapedTag}/ScreenSnap-Setup.exe";
+        string sha256Url = $"https://github.com/{_owner}/{_repo}/releases/download/{escapedTag}/ScreenSnap-Setup.exe.sha256";
+        string releasePageUrl = $"https://github.com/{_owner}/{_repo}/releases/tag/{escapedTag}";
+
+        using var headRequest = new HttpRequestMessage(HttpMethod.Head, installerUrl);
+        headRequest.Headers.UserAgent.Add(new ProductInfoHeaderValue("ScreenSnap", FormatVersion(_currentVersion)));
+
+        using HttpResponseMessage headResponse = await _httpClient
+            .SendAsync(headRequest, HttpCompletionOption.ResponseHeadersRead, ct)
+            .ConfigureAwait(false);
+
+        if (headResponse.StatusCode == HttpStatusCode.NotFound)
+        {
+            return new UpdateCheckResult(UpdateCheckStatus.UpToDate);
+        }
+
+        if (!headResponse.IsSuccessStatusCode)
+        {
+            return new UpdateCheckResult(
+                UpdateCheckStatus.Failed,
+                ErrorMessage: $"Не удалось проверить файл обновления (код {(int)headResponse.StatusCode}).");
+        }
+
+        long sizeBytes = headResponse.Content.Headers.ContentLength ?? 0;
+        var info = new ReleaseUpdateInfo(
+            Version: latestVersion,
+            TagName: tagName,
+            ReleaseNotes: string.Empty,
+            ReleasePageUrl: releasePageUrl,
+            InstallerDownloadUrl: installerUrl,
+            InstallerFileName: "ScreenSnap-Setup.exe",
+            InstallerSizeBytes: sizeBytes,
+            ExpectedSha256: null,
+            Sha256FileUrl: sha256Url);
+
+        return new UpdateCheckResult(UpdateCheckStatus.UpdateAvailable, Update: info);
     }
 
     public async Task<string> DownloadAndVerifyInstallerAsync(
