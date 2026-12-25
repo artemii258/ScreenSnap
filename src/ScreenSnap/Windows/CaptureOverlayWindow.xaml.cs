@@ -45,6 +45,7 @@ public partial class CaptureOverlayWindow : Window
     private bool _isAdjusting;
     private bool _hasSelection;
     private bool _completed;
+    private bool _handlingLostCapture;
 
     private Point _dragStart;
     private Rect _selectionCanvasRect = Rect.Empty;
@@ -54,9 +55,15 @@ public partial class CaptureOverlayWindow : Window
 
     // Drawing elements on OverlayCanvas
     private readonly Image _bgImage;
-    private readonly Path _veilPath;
+    private readonly Rectangle _dimTop;
+    private readonly Rectangle _dimBottom;
+    private readonly Rectangle _dimLeft;
+    private readonly Rectangle _dimRight;
     private readonly Rectangle _selectionBorder;
     private readonly Ellipse[] _handleDots = new Ellipse[8];
+
+    internal Rect CurrentSelectionCanvasRect => _selectionCanvasRect;
+    internal bool IsDrawing => _isDrawing;
 
     public event EventHandler<OverlayResult>? Completed;
 
@@ -86,12 +93,16 @@ public partial class CaptureOverlayWindow : Window
         RenderOptions.SetBitmapScalingMode(_bgImage, BitmapScalingMode.NearestNeighbor);
         OverlayCanvas.Children.Add(_bgImage);
 
-        _veilPath = new Path
-        {
-            Fill = new SolidColorBrush(Color.FromArgb(128, 8, 12, 22)),
-            IsHitTestVisible = false
-        };
-        OverlayCanvas.Children.Add(_veilPath);
+        var dimBrush = new SolidColorBrush(Color.FromArgb(128, 8, 12, 22));
+        dimBrush.Freeze();
+        _dimTop = CreateDimRect(dimBrush);
+        _dimBottom = CreateDimRect(dimBrush);
+        _dimLeft = CreateDimRect(dimBrush);
+        _dimRight = CreateDimRect(dimBrush);
+        OverlayCanvas.Children.Add(_dimTop);
+        OverlayCanvas.Children.Add(_dimBottom);
+        OverlayCanvas.Children.Add(_dimLeft);
+        OverlayCanvas.Children.Add(_dimRight);
 
         _selectionBorder = new Rectangle
         {
@@ -132,6 +143,19 @@ public partial class CaptureOverlayWindow : Window
         PreviewKeyDown += OnPreviewKeyDown;
     }
 
+    private static Rectangle CreateDimRect(Brush fill)
+    {
+        var rect = new Rectangle
+        {
+            Fill = fill,
+            IsHitTestVisible = false,
+            SnapsToDevicePixels = true,
+            Visibility = Visibility.Collapsed
+        };
+        RenderOptions.SetEdgeMode(rect, EdgeMode.Aliased);
+        return rect;
+    }
+
     private HwndSource? _hwndSource;
 
     private void OnSourceInitialized(object? sender, EventArgs e)
@@ -165,40 +189,104 @@ public partial class CaptureOverlayWindow : Window
 
     private void OnCanvasLostMouseCapture(object sender, MouseEventArgs e)
     {
-        if (_isDrawing)
+        HandleLostMouseCapture(Mouse.LeftButton == MouseButtonState.Pressed);
+    }
+
+    internal void HandleLostMouseCapture(bool isLeftButtonStillPressed)
+    {
+        if (_completed || _handlingLostCapture)
+            return;
+
+        _handlingLostCapture = true;
+        try
         {
-            _isDrawing = false;
-            _selectionCanvasRect = Rect.Empty;
-            _hasSelection = false;
-            UpdateSelectionVisual();
+            if (_isDrawing)
+            {
+                if (isLeftButtonStillPressed && IsVisible)
+                {
+                    // Spurious capture drop (e.g. first-click window activation on Windows with ForegroundLockTimeout).
+                    // Keep active selection intact; do NOT call CaptureMouse synchronously inside WM_CAPTURECHANGED.
+                    // Capture is re-acquired cleanly on the next MouseMove while the left button is pressed.
+                    return;
+                }
+
+                FinalizeDrawingSelection(Mouse.GetPosition(OverlayCanvas));
+                return;
+            }
+
+            if (_isAdjusting)
+            {
+                if (isLeftButtonStillPressed && IsVisible)
+                {
+                    return;
+                }
+
+                _isAdjusting = false;
+                _activeHandle = ResizeHandle.None;
+                UpdateSelectionVisual();
+                PositionQuickToolbar();
+                QuickToolbar.Visibility = Visibility.Visible;
+            }
         }
-        if (_isAdjusting)
+        finally
         {
-            _isAdjusting = false;
-            _activeHandle = ResizeHandle.None;
-            UpdateSelectionVisual();
-            PositionQuickToolbar();
-            QuickToolbar.Visibility = Visibility.Visible;
+            _handlingLostCapture = false;
         }
+    }
+
+    internal void BeginSelectionDragForTest(Point start)
+    {
+        _dragStart = start;
+        _isDrawing = true;
+        _hasSelection = false;
+        _selectionCanvasRect = new Rect(start, new Size(0, 0));
+        UpdateSelectionVisual();
+    }
+
+    internal void UpdateSelectionDragForTest(Point current)
+    {
+        if (!_isDrawing) return;
+        _selectionCanvasRect = CoordinateMapper.ClampRect(
+            CoordinateMapper.NormalizeRect(_dragStart, current),
+            OverlayCanvas.ActualWidth,
+            OverlayCanvas.ActualHeight);
+        UpdateSelectionVisual();
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         // Re-apply after WPF layout completes to prevent PerMonitorV2 auto-resizing across mixed DPI monitors
         ApplyExactVirtualScreenBounds();
-        Activate();
-        Focus();
-        IntPtr hwnd = new WindowInteropHelper(this).Handle;
-        if (hwnd != IntPtr.Zero)
+        if (ShowActivated)
         {
-            NativeMethods.SetForegroundWindow(hwnd);
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                NativeMethods.ForceForegroundWindow(hwnd);
+            }
+            Activate();
+            Focus();
+            Keyboard.Focus(this);
+
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, new Action(() =>
+            {
+                if (_completed || !IsVisible || IsActive || !ShowActivated)
+                    return;
+
+                IntPtr h = new WindowInteropHelper(this).Handle;
+                if (h != IntPtr.Zero)
+                {
+                    NativeMethods.ForceForegroundWindow(h);
+                }
+                Activate();
+            }));
         }
 
         LayoutVisuals();
         PositionModeSwitcherOnActiveMonitor();
 
-        // Trigger initial cursor preview / window highlight
-        if (NativeMethods.GetCursorPos(out POINT pt))
+        // Trigger initial cursor preview / window highlight only if user hasn't started dragging already
+        if (!_isDrawing && !_hasSelection && NativeMethods.GetCursorPos(out POINT pt))
         {
             Point canvasPt = VirtualToCanvasPoint(pt);
             UpdateHoverPreview(canvasPt);
@@ -313,6 +401,16 @@ public partial class CaptureOverlayWindow : Window
 
     private void OnCanvasMouseDown(object sender, MouseButtonEventArgs e)
     {
+        if (ShowActivated && !IsActive)
+        {
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                NativeMethods.ForceForegroundWindow(hwnd);
+            }
+            Activate();
+        }
+
         Point pos = e.GetPosition(OverlayCanvas);
 
         if (_hasSelection)
@@ -387,6 +485,17 @@ public partial class CaptureOverlayWindow : Window
 
         if (_isDrawing)
         {
+            if (e.LeftButton == MouseButtonState.Released)
+            {
+                FinalizeDrawingSelection(pos);
+                return;
+            }
+
+            if (!OverlayCanvas.IsMouseCaptured)
+            {
+                OverlayCanvas.CaptureMouse();
+            }
+
             _selectionCanvasRect = CoordinateMapper.ClampRect(
                 CoordinateMapper.NormalizeRect(_dragStart, pos), w, h);
             UpdateSelectionVisual();
@@ -395,6 +504,25 @@ public partial class CaptureOverlayWindow : Window
 
         if (_isAdjusting)
         {
+            if (e.LeftButton == MouseButtonState.Released)
+            {
+                _isAdjusting = false;
+                _activeHandle = ResizeHandle.None;
+                if (OverlayCanvas.IsMouseCaptured)
+                {
+                    OverlayCanvas.ReleaseMouseCapture();
+                }
+                UpdateSelectionVisual();
+                PositionQuickToolbar();
+                QuickToolbar.Visibility = Visibility.Visible;
+                return;
+            }
+
+            if (!OverlayCanvas.IsMouseCaptured)
+            {
+                OverlayCanvas.CaptureMouse();
+            }
+
             if (_activeHandle == ResizeHandle.Move)
             {
                 Vector delta = pos - _dragStart;
@@ -428,22 +556,7 @@ public partial class CaptureOverlayWindow : Window
     {
         if (_isDrawing)
         {
-            _isDrawing = false;
-            OverlayCanvas.ReleaseMouseCapture();
-
-            Int32Rect pixelRect = GetSelectionPixelRect();
-            if (pixelRect.IsEmpty || pixelRect.Width < MinSelectionPx || pixelRect.Height < MinSelectionPx)
-            {
-                _selectionCanvasRect = Rect.Empty;
-                _hasSelection = false;
-                UpdateSelectionVisual();
-                UpdateHoverPreview(e.GetPosition(OverlayCanvas));
-                return;
-            }
-
-            _hasSelection = true;
-            UpdateSelectionVisual();
-            HandleSelectionComplete();
+            FinalizeDrawingSelection(e.GetPosition(OverlayCanvas));
             e.Handled = true;
             return;
         }
@@ -458,6 +571,29 @@ public partial class CaptureOverlayWindow : Window
             QuickToolbar.Visibility = Visibility.Visible;
             e.Handled = true;
         }
+    }
+
+    private void FinalizeDrawingSelection(Point fallbackHoverPos)
+    {
+        _isDrawing = false;
+        if (OverlayCanvas.IsMouseCaptured)
+        {
+            OverlayCanvas.ReleaseMouseCapture();
+        }
+
+        Int32Rect pixelRect = GetSelectionPixelRect();
+        if (pixelRect.IsEmpty || pixelRect.Width < MinSelectionPx || pixelRect.Height < MinSelectionPx)
+        {
+            _selectionCanvasRect = Rect.Empty;
+            _hasSelection = false;
+            UpdateSelectionVisual();
+            UpdateHoverPreview(fallbackHoverPos);
+            return;
+        }
+
+        _hasSelection = true;
+        UpdateSelectionVisual();
+        HandleSelectionComplete();
     }
 
     private void HandleSelectionComplete()
@@ -515,29 +651,49 @@ public partial class CaptureOverlayWindow : Window
         UpdateSelectionVisual();
     }
 
+    private static void PositionDimRect(Rectangle rect, double left, double top, double width, double height)
+    {
+        if (width <= 0 || height <= 0)
+        {
+            rect.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        Canvas.SetLeft(rect, left);
+        Canvas.SetTop(rect, top);
+        rect.Width = width;
+        rect.Height = height;
+        rect.Visibility = Visibility.Visible;
+    }
+
     private void UpdateSelectionVisual(string? showWindowTitle = null)
     {
         double w = OverlayCanvas.ActualWidth;
         double h = OverlayCanvas.ActualHeight;
         if (w <= 0 || h <= 0) return;
 
-        var full = new RectangleGeometry(new Rect(0, 0, w, h));
         if (_selectionCanvasRect.IsEmpty || _selectionCanvasRect.Width < 1 || _selectionCanvasRect.Height < 1)
         {
-            _veilPath.Data = full;
+            PositionDimRect(_dimTop, 0, 0, w, h);
+            _dimBottom.Visibility = Visibility.Collapsed;
+            _dimLeft.Visibility = Visibility.Collapsed;
+            _dimRight.Visibility = Visibility.Collapsed;
             _selectionBorder.Visibility = Visibility.Collapsed;
             SizeBadge.Visibility = Visibility.Collapsed;
             foreach (var dot in _handleDots) dot.Visibility = Visibility.Collapsed;
             return;
         }
 
-        var hole = new RectangleGeometry(_selectionCanvasRect);
-        _veilPath.Data = new CombinedGeometry(GeometryCombineMode.Exclude, full, hole);
+        Rect r = CoordinateMapper.ClampRect(_selectionCanvasRect, w, h);
+        PositionDimRect(_dimTop, 0, 0, w, r.Top);
+        PositionDimRect(_dimBottom, 0, r.Bottom, w, Math.Max(0, h - r.Bottom));
+        PositionDimRect(_dimLeft, 0, r.Top, r.Left, r.Height);
+        PositionDimRect(_dimRight, r.Right, r.Top, Math.Max(0, w - r.Right), r.Height);
 
-        Canvas.SetLeft(_selectionBorder, _selectionCanvasRect.Left);
-        Canvas.SetTop(_selectionBorder, _selectionCanvasRect.Top);
-        _selectionBorder.Width = _selectionCanvasRect.Width;
-        _selectionBorder.Height = _selectionCanvasRect.Height;
+        Canvas.SetLeft(_selectionBorder, r.Left);
+        Canvas.SetTop(_selectionBorder, r.Top);
+        _selectionBorder.Width = r.Width;
+        _selectionBorder.Height = r.Height;
         _selectionBorder.Visibility = Visibility.Visible;
 
         // Size / Window title badge

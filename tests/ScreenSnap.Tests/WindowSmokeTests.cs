@@ -551,6 +551,129 @@ public sealed class WindowSmokeTests
     }
 
     [Fact]
+    public void CaptureOverlayWindow_DragSelection_SurvivesSpuriousLostMouseCapture_AndCompletesSelection()
+    {
+        RunOnSta(() =>
+        {
+            var settings = new AppSettings { AfterRegionCapture = AfterCaptureAction.OpenEditor };
+            var bmp = CreateTestBitmap(320, 200);
+            var captured = new CapturedScreen(bmp, new RECT(0, 0, 320, 200));
+
+            // 1. Mid-drag LostMouseCapture while left button is still held must preserve active selection
+            var overlay = new CaptureOverlayWindow(captured, Array.Empty<WindowInfo>(), CaptureMode.Region, settings)
+            {
+                ShowActivated = false,
+                Left = -10000,
+                Top = -10000,
+                Width = 320,
+                Height = 200
+            };
+            OverlayResult? completedResult = null;
+            overlay.Completed += (_, res) => completedResult = res;
+            try
+            {
+                overlay.Show();
+                overlay.UpdateLayout();
+
+                overlay.BeginSelectionDragForTest(new Point(30, 25));
+                overlay.UpdateSelectionDragForTest(new Point(180, 125));
+                Assert.True(overlay.IsDrawing);
+                Assert.Equal(150, overlay.CurrentSelectionCanvasRect.Width, precision: 1);
+                Assert.Equal(100, overlay.CurrentSelectionCanvasRect.Height, precision: 1);
+
+                overlay.HandleLostMouseCapture(isLeftButtonStillPressed: true);
+                Assert.True(overlay.IsDrawing);
+                Assert.Equal(150, overlay.CurrentSelectionCanvasRect.Width, precision: 1);
+                Assert.Equal(100, overlay.CurrentSelectionCanvasRect.Height, precision: 1);
+                Assert.Null(completedResult);
+
+                // 2. LostMouseCapture when button was released completes the valid drag instead of wiping it
+                var canvas = (System.Windows.Controls.Canvas)overlay.FindName("OverlayCanvas")!;
+                Int32Rect expectedPx = CoordinateMapper.CanvasRectToPixelRect(
+                    overlay.CurrentSelectionCanvasRect,
+                    canvas.ActualWidth,
+                    canvas.ActualHeight,
+                    320,
+                    200);
+
+                overlay.HandleLostMouseCapture(isLeftButtonStillPressed: false);
+                Assert.NotNull(completedResult);
+                Assert.Equal(OverlayAction.Edit, completedResult!.Action);
+                Assert.NotNull(completedResult.Image);
+                Assert.Equal(expectedPx.Width, completedResult.Image!.PixelWidth);
+                Assert.Equal(expectedPx.Height, completedResult.Image!.PixelHeight);
+            }
+            finally
+            {
+                if (overlay.IsVisible)
+                    overlay.Close();
+            }
+
+            // 3. LostMouseCapture after tiny < 4px click resets cleanly without completing
+            var tinyOverlay = new CaptureOverlayWindow(captured, Array.Empty<WindowInfo>(), CaptureMode.Region, settings)
+            {
+                ShowActivated = false,
+                Left = -10000,
+                Top = -10000,
+                Width = 320,
+                Height = 200
+            };
+            OverlayResult? tinyResult = null;
+            tinyOverlay.Completed += (_, res) => tinyResult = res;
+            try
+            {
+                tinyOverlay.Show();
+                tinyOverlay.UpdateLayout();
+
+                tinyOverlay.BeginSelectionDragForTest(new Point(30, 25));
+                tinyOverlay.UpdateSelectionDragForTest(new Point(31, 26));
+                tinyOverlay.HandleLostMouseCapture(isLeftButtonStillPressed: false);
+
+                Assert.False(tinyOverlay.IsDrawing);
+                Assert.True(tinyOverlay.CurrentSelectionCanvasRect.IsEmpty);
+                Assert.Null(tinyResult);
+            }
+            finally
+            {
+                if (tinyOverlay.IsVisible)
+                    tinyOverlay.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void EditorWindow_SmallScreenshot_CopyButtonFitsInsideWindowBounds()
+    {
+        RunOnSta(() =>
+        {
+            var settings = new AppSettings { Theme = AppTheme.Light };
+            var bmp = CreateTestBitmap(485, 176);
+            var editor = new EditorWindow(bmp, settings, _ => { }, (_, _, _, _) => { })
+            {
+                ShowActivated = false,
+                Left = -10000,
+                Top = -10000
+            };
+            try
+            {
+                editor.Show();
+                editor.UpdateLayout();
+
+                var copyBtn = (System.Windows.Controls.Button)editor.FindName("CopyButton")!;
+                Assert.NotNull(copyBtn);
+                double copyRight = copyBtn.TransformToAncestor(editor).Transform(new Point(copyBtn.ActualWidth, 0)).X;
+                Assert.True(
+                    copyRight <= editor.ActualWidth - 4,
+                    $"CopyButton right edge ({copyRight:0.#}) overflows EditorWindow ActualWidth ({editor.ActualWidth:0.#}).");
+            }
+            finally
+            {
+                editor.Close();
+            }
+        });
+    }
+
+    [Fact]
     public void EndToEnd_CaptureRenderAnnotationsAndSavePngJpegBmp()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), "ScreenSnapE2E_" + Guid.NewGuid().ToString("N"));
