@@ -11,7 +11,7 @@
     <AssemblyName>ScreenSnap</AssemblyName>
     <RootNamespace>ScreenSnap</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <Product>ScreenSnap</Product>
     <Description>Быстрый нативный скриншотер для Windows 10/11</Description>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>

@@ -240,6 +240,7 @@ public partial class CaptureOverlayWindow : Window
         _isDrawing = true;
         _hasSelection = false;
         _selectionCanvasRect = new Rect(start, new Size(0, 0));
+        ModeSwitcherPanel.Visibility = Visibility.Collapsed;
         UpdateSelectionVisual();
     }
 
@@ -393,6 +394,7 @@ public partial class CaptureOverlayWindow : Window
         _isAdjusting = false;
         _selectionCanvasRect = Rect.Empty;
         QuickToolbar.Visibility = Visibility.Collapsed;
+        ModeSwitcherPanel.Visibility = Visibility.Visible;
         Cursor = windowMode ? Cursors.Hand : Cursors.Cross;
 
         Point pos = Mouse.GetPosition(OverlayCanvas);
@@ -472,6 +474,7 @@ public partial class CaptureOverlayWindow : Window
         _dragStart = pos;
         _isDrawing = true;
         _selectionCanvasRect = new Rect(pos, new Size(0, 0));
+        ModeSwitcherPanel.Visibility = Visibility.Collapsed;
         OverlayCanvas.CaptureMouse();
         UpdateSelectionVisual();
         e.Handled = true;
@@ -586,6 +589,7 @@ public partial class CaptureOverlayWindow : Window
         {
             _selectionCanvasRect = Rect.Empty;
             _hasSelection = false;
+            ModeSwitcherPanel.Visibility = Visibility.Visible;
             UpdateSelectionVisual();
             UpdateHoverPreview(fallbackHoverPos);
             return;
@@ -613,6 +617,7 @@ public partial class CaptureOverlayWindow : Window
                 break;
 
             default:
+                ModeSwitcherPanel.Visibility = Visibility.Visible;
                 PositionQuickToolbar();
                 QuickToolbar.Visibility = Visibility.Visible;
                 break;

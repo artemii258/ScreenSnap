@@ -181,17 +181,17 @@
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled"
                       Padding="18,14,6,14"
+                      SizeChanged="OnScrollViewerSizeChanged"
                       TextElement.Foreground="{DynamicResource TextPrimaryBrush}">
             <ItemsControl x:Name="CardsItemsControl" Focusable="False">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <WrapPanel Orientation="Horizontal" />
+                        <UniformGrid Columns="2" VerticalAlignment="Top" Loaded="OnCardsPanelLoaded" />
                     </ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Border Width="352"
-                                Margin="0,0,14,14"
+                        <Border Margin="0,0,12,12"
                                 Background="{DynamicResource BgSurfaceBrush}"
                                 BorderBrush="{DynamicResource BorderSubtleBrush}"
                                 BorderThickness="1"

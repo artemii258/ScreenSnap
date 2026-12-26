@@ -433,4 +433,31 @@ public sealed class HistoryManagerTests
         Assert.True(history.Undo()); // undo add must actually remove the annotation
         Assert.Empty(annotations);
     }
+
+    [Fact]
+    public void AddStepAnnotationCommand_UndoAndRedo_RestoreNextStepNumber()
+    {
+        var annotations = new List<AnnotationItem>();
+        var history = new HistoryManager();
+        int nextStep = 1;
+
+        var step1 = new StepNumberAnnotation { Center = new Point(10, 10), Number = 1 };
+        var step2 = new StepNumberAnnotation { Center = new Point(30, 30), Number = 2 };
+
+        history.Execute(new AddStepAnnotationCommand(annotations, step1, previousNextStep: 1, newNextStep: 2, n => nextStep = n));
+        Assert.Equal(2, nextStep);
+        Assert.Single(annotations);
+
+        history.Execute(new AddStepAnnotationCommand(annotations, step2, previousNextStep: 2, newNextStep: 3, n => nextStep = n));
+        Assert.Equal(3, nextStep);
+        Assert.Equal(2, annotations.Count);
+
+        Assert.True(history.Undo());
+        Assert.Equal(2, nextStep);
+        Assert.Single(annotations);
+
+        Assert.True(history.Redo());
+        Assert.Equal(3, nextStep);
+        Assert.Equal(2, annotations.Count);
+    }
 }

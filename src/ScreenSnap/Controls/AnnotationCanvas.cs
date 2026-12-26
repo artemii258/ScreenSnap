@@ -456,17 +456,17 @@ public sealed class AnnotationCanvas : Canvas
 
         if (_activeTool == EditorTool.Step)
         {
+            int prevStep = NextStepNumber;
             double radius = Math.Clamp(12.0 + StrokeThickness * 1.4, 14.0, 28.0);
             var step = new StepNumberAnnotation
             {
                 Center = pos,
-                Number = NextStepNumber,
+                Number = prevStep,
                 Radius = radius,
                 Color = ActiveColor,
                 StrokeThickness = StrokeThickness
             };
-            NextStepNumber++;
-            _history.Execute(new AddAnnotationCommand(_annotations, step));
+            _history.Execute(new AddStepAnnotationCommand(_annotations, step, prevStep, prevStep + 1, n => NextStepNumber = n));
             e.Handled = true;
             return;
         }
@@ -862,6 +862,10 @@ public sealed class AnnotationCanvas : Canvas
         }
         if (_isDraggingSelection)
         {
+            if (_selectedAnnotation is not null && _beforeEditSnapshot is not null && !AreBoundsAndKeyEqual(_beforeEditSnapshot, _selectedAnnotation))
+            {
+                _history.PushAlreadyExecuted(new ModifyAnnotationCommand(_selectedAnnotation, _beforeEditSnapshot, _selectedAnnotation.Clone(), "Переместить/изменить фигуру"));
+            }
             _isDraggingSelection = false;
             _activeHandle = ResizeHandle.None;
             _beforeEditSnapshot = null;

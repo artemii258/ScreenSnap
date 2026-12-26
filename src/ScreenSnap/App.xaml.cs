@@ -114,7 +114,9 @@ public partial class App : Application
         _settings = _settingsService.Load();
         _historyService = new ScreenshotHistoryService();
         _updateService = new UpdateService();
+        UpdateService.CleanupOldUpdateInstallers();
         ThemeService.ApplyTheme(_settings.Theme);
+        ThemeService.StartSystemThemeMonitoring();
 
         _captureService = new ScreenCaptureService();
         _windowEnumerator = new WindowEnumerator();
@@ -331,13 +333,14 @@ public partial class App : Application
             _settings,
             editRequested: OpenEditor,
             notify: ShowNotification,
-            initialPhysicalBounds: physicalBounds);
+            initialPhysicalBounds: physicalBounds,
+            onSavedToHistory: (img, savedPath) => _historyService.RecordIfEnabled(img, _settings, savedPath));
         pin.Show();
     }
 
     private void ToggleTrayPopup()
     {
-        if (_isShuttingDown || _isCapturing)
+        if (_isShuttingDown || _isCapturing || _openSettingsWindow is not null)
             return;
 
         if (_openTrayPopup is not null)
@@ -447,7 +450,11 @@ public partial class App : Application
 
         if (saved == true)
         {
+            DateTime latestCheck = _settings.LastUpdateCheckUtc > win.ResultSettings.LastUpdateCheckUtc
+                ? _settings.LastUpdateCheckUtc
+                : win.ResultSettings.LastUpdateCheckUtc;
             _settings = win.ResultSettings;
+            _settings.LastUpdateCheckUtc = latestCheck;
             _settingsService.Save(_settings);
             _historyService.EnforceLimit(_settings.HistoryMaxItems);
             _openHistoryWindow?.UpdateSettings(_settings);
@@ -633,6 +640,10 @@ public partial class App : Application
         }
 
         var win = new UpdateDialogWindow(update, _updateService, InstallUpdateAndExit);
+        if (_openSettingsWindow is not null && _openSettingsWindow.IsVisible)
+        {
+            win.Owner = _openSettingsWindow;
+        }
         _openUpdateWindow = win;
         win.Closed += (_, _) =>
         {
@@ -698,6 +709,7 @@ public partial class App : Application
 
     private void DisposeServicesAndMutex()
     {
+        ThemeService.StopSystemThemeMonitoring();
         _updateCheckTimer?.Stop();
         _updateCheckTimer = null;
         _hotkeyService?.Dispose();

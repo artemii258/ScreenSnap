@@ -18,6 +18,9 @@ public sealed class UpdateService
     public const string DefaultRepositoryOwner = "artemii258";
     public const string DefaultRepositoryName = "ScreenSnap";
 
+    private static readonly TimeSpan MetadataTimeout = TimeSpan.FromSeconds(25);
+    private static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(5);
+
     private static readonly HttpClient SharedHttpClient = CreateDefaultHttpClient();
 
     private readonly HttpClient _httpClient;
@@ -108,6 +111,10 @@ public sealed class UpdateService
 
     public async Task<UpdateCheckResult> CheckForUpdatesAsync(CancellationToken ct = default)
     {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(MetadataTimeout);
+        CancellationToken reqCt = timeoutCts.Token;
+
         string apiUrl = $"https://api.github.com/repos/{_owner}/{_repo}/releases/latest";
         try
         {
@@ -115,7 +122,7 @@ public sealed class UpdateService
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
             request.Headers.UserAgent.Add(new ProductInfoHeaderValue("ScreenSnap", FormatVersion(_currentVersion)));
 
-            using HttpResponseMessage response = await _httpClient.SendAsync(request, ct).ConfigureAwait(false);
+            using HttpResponseMessage response = await _httpClient.SendAsync(request, reqCt).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
                 return new UpdateCheckResult(UpdateCheckStatus.UpToDate);
@@ -123,7 +130,7 @@ public sealed class UpdateService
 
             if (response.StatusCode == HttpStatusCode.Forbidden || response.StatusCode == HttpStatusCode.TooManyRequests)
             {
-                return await CheckViaReleasesRedirectFallbackAsync(ct).ConfigureAwait(false);
+                return await CheckViaReleasesRedirectFallbackAsync(reqCt).ConfigureAwait(false);
             }
 
             if (!response.IsSuccessStatusCode)
@@ -133,7 +140,7 @@ public sealed class UpdateService
                     ErrorMessage: $"Сервер обновлений вернул код {(int)response.StatusCode}.");
             }
 
-            string json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            string json = await response.Content.ReadAsStringAsync(reqCt).ConfigureAwait(false);
             using JsonDocument doc = JsonDocument.Parse(json);
             JsonElement root = doc.RootElement;
 
@@ -344,8 +351,15 @@ public sealed class UpdateService
         string? expectedSha256 = NormalizeHexSha256(update.ExpectedSha256);
         if (expectedSha256 is null && IsTrustedDownloadUri(update.Sha256FileUrl))
         {
-            expectedSha256 = await FetchExpectedSha256Async(update.Sha256FileUrl!, update.InstallerFileName, ct)
+            using var shaCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            shaCts.CancelAfter(MetadataTimeout);
+            expectedSha256 = await FetchExpectedSha256Async(update.Sha256FileUrl!, update.InstallerFileName, shaCts.Token)
                 .ConfigureAwait(false);
+        }
+
+        if (expectedSha256 is null)
+        {
+            throw new InvalidDataException("Не удалось получить контрольную сумму (SHA-256) для проверки обновления.");
         }
 
         string targetDir = string.IsNullOrWhiteSpace(customTempDir)
@@ -357,29 +371,33 @@ public sealed class UpdateService
         string finalPath = Path.Combine(targetDir, safeFileName);
         string partPath = finalPath + ".part";
 
+        using var downloadCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        downloadCts.CancelAfter(DownloadTimeout);
+        CancellationToken dlCt = downloadCts.Token;
+
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, update.InstallerDownloadUrl);
             request.Headers.UserAgent.Add(new ProductInfoHeaderValue("ScreenSnap", FormatVersion(_currentVersion)));
 
             using HttpResponseMessage response = await _httpClient
-                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, dlCt)
                 .ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
 
             long totalBytes = response.Content.Headers.ContentLength ?? update.InstallerSizeBytes;
             using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 
-            await using (Stream remoteStream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+            await using (Stream remoteStream = await response.Content.ReadAsStreamAsync(dlCt).ConfigureAwait(false))
             await using (var fileStream = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
             {
                 byte[] buffer = new byte[81920];
                 long totalRead = 0;
                 int bytesRead;
 
-                while ((bytesRead = await remoteStream.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false)) > 0)
+                while ((bytesRead = await remoteStream.ReadAsync(buffer.AsMemory(0, buffer.Length), dlCt).ConfigureAwait(false)) > 0)
                 {
-                    await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), ct).ConfigureAwait(false);
+                    await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), dlCt).ConfigureAwait(false);
                     hasher.AppendData(buffer, 0, bytesRead);
                     totalRead += bytesRead;
 
@@ -391,7 +409,7 @@ public sealed class UpdateService
             }
 
             string actualSha256 = Convert.ToHexString(hasher.GetHashAndReset()).ToLowerInvariant();
-            if (expectedSha256 is not null && !string.Equals(actualSha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(actualSha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
             {
                 TryDeleteFile(partPath);
                 throw new InvalidDataException("Контрольная сумма установщика (SHA-256) не совпала.");
@@ -405,6 +423,30 @@ public sealed class UpdateService
         {
             TryDeleteFile(partPath);
             throw;
+        }
+    }
+
+    public static void CleanupOldUpdateInstallers(string? customTempDir = null)
+    {
+        try
+        {
+            string targetDir = string.IsNullOrWhiteSpace(customTempDir)
+                ? Path.Combine(Path.GetTempPath(), "ScreenSnapUpdates")
+                : customTempDir;
+            if (!Directory.Exists(targetDir))
+                return;
+
+            foreach (string pattern in new[] { "ScreenSnap-Setup-*.exe", "ScreenSnap-Setup-*.part" })
+            {
+                foreach (string file in Directory.GetFiles(targetDir, pattern))
+                {
+                    TryDeleteFile(file);
+                }
+            }
+        }
+        catch
+        {
+            // Ignore cleanup errors
         }
     }
 
@@ -452,7 +494,7 @@ public sealed class UpdateService
 
     private static HttpClient CreateDefaultHttpClient() => new()
     {
-        Timeout = TimeSpan.FromSeconds(30)
+        Timeout = Timeout.InfiniteTimeSpan
     };
 
     private static bool GetBoolProperty(JsonElement obj, string name) =>

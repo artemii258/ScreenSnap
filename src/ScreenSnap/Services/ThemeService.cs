@@ -17,8 +17,40 @@ public static class ThemeService
 
     public static event EventHandler<bool>? ThemeChanged;
 
+    private static bool _monitoringSystemTheme;
+
     public static AppTheme CurrentSetting { get; private set; } = AppTheme.System;
     public static bool IsDark { get; private set; } = true;
+
+    public static void StartSystemThemeMonitoring()
+    {
+        if (_monitoringSystemTheme) return;
+        _monitoringSystemTheme = true;
+        SystemEvents.UserPreferenceChanged += OnSystemUserPreferenceChanged;
+    }
+
+    public static void StopSystemThemeMonitoring()
+    {
+        if (!_monitoringSystemTheme) return;
+        _monitoringSystemTheme = false;
+        SystemEvents.UserPreferenceChanged -= OnSystemUserPreferenceChanged;
+    }
+
+    private static void OnSystemUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category != UserPreferenceCategory.General || CurrentSetting != AppTheme.System)
+            return;
+
+        bool newIsDark = ResolveIsDark(AppTheme.System);
+        if (newIsDark == IsDark)
+            return;
+
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is not null)
+        {
+            dispatcher.BeginInvoke(() => ApplyTheme(AppTheme.System));
+        }
+    }
 
     public static bool ResolveIsDark(AppTheme theme) => theme switch
     {

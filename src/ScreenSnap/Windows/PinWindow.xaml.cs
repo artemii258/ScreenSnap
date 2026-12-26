@@ -24,6 +24,7 @@ public partial class PinWindow : Window
     private readonly AppSettings _settings;
     private readonly Action<BitmapSource> _editRequested;
     private readonly Action<string, string, ToastKind, string?> _notify;
+    private readonly Action<BitmapSource, string?>? _onSavedToHistory;
     private readonly DispatcherTimer _hudTimer;
     private readonly RECT? _initialPhysicalBounds;
 
@@ -37,7 +38,8 @@ public partial class PinWindow : Window
         AppSettings settings,
         Action<BitmapSource> editRequested,
         Action<string, string, ToastKind, string?> notify,
-        RECT? initialPhysicalBounds = null)
+        RECT? initialPhysicalBounds = null,
+        Action<BitmapSource, string?>? onSavedToHistory = null)
     {
         InitializeComponent();
 
@@ -46,6 +48,7 @@ public partial class PinWindow : Window
         _editRequested = editRequested;
         _notify = notify;
         _initialPhysicalBounds = initialPhysicalBounds;
+        _onSavedToHistory = onSavedToHistory;
 
         PinnedImage.Source = _image;
 
@@ -132,7 +135,9 @@ public partial class PinWindow : Window
         menu.Items.Add(MakeItem("Копировать", "Ctrl+C", CopyImage));
         menu.Items.Add(MakeItem("Сохранить как…", "Ctrl+S", SaveImageAs));
         menu.Items.Add(MakeItem("Редактировать", "E", OpenInEditor));
-        menu.Items.Add(new Separator { Background = (Brush)FindResource("BorderSubtleBrush"), Margin = new Thickness(6, 3, 6, 3) });
+        var sep = new Separator { Margin = new Thickness(6, 3, 6, 3) };
+        sep.SetResourceReference(Control.BackgroundProperty, "BorderSubtleBrush");
+        menu.Items.Add(sep);
         menu.Items.Add(MakeItem("Сбросить масштаб и прозрачность", "0", ResetView));
         menu.Items.Add(MakeItem("Закрыть", "Esc", Close));
         return menu;
@@ -238,6 +243,13 @@ public partial class PinWindow : Window
 
     private void SaveImageAs()
     {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(_settings.SaveDirectory))
+                System.IO.Directory.CreateDirectory(_settings.SaveDirectory);
+        }
+        catch { }
+
         var dialog = new SaveFileDialog
         {
             Title = "Сохранить скриншот",
@@ -258,6 +270,11 @@ public partial class PinWindow : Window
             {
                 var format = ImageExportService.DetectFormatFromPath(dialog.FileName, _settings.ImageFormat);
                 ImageExportService.SaveToFile(_image, dialog.FileName, format, _settings.JpegQuality);
+                if (_settings.CopyToClipboardAfterSave)
+                {
+                    ImageExportService.CopyToClipboard(_image);
+                }
+                _onSavedToHistory?.Invoke(_image, dialog.FileName);
                 _notify("Сохранено", System.IO.Path.GetFileName(dialog.FileName), ToastKind.Success, dialog.FileName);
             }
             catch (Exception ex)

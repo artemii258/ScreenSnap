@@ -718,6 +718,55 @@ public sealed class WindowSmokeTests
     }
 
     [Fact]
+    public void CaptureOverlayWindow_HidesModeSwitcherDuringDrag_AndRestoresOnCancel()
+    {
+        RunOnSta(() =>
+        {
+            var settings = new AppSettings { AfterRegionCapture = AfterCaptureAction.OpenEditor };
+            var bmp = CreateTestBitmap(320, 200);
+            var captured = new CapturedScreen(bmp, new RECT(0, 0, 320, 200));
+            var overlay = new CaptureOverlayWindow(captured, Array.Empty<WindowInfo>(), CaptureMode.Region, settings)
+            {
+                ShowActivated = false,
+                Left = -10000,
+                Top = -10000,
+                Width = 320,
+                Height = 200
+            };
+            try
+            {
+                overlay.Show();
+                overlay.UpdateLayout();
+
+                var switcher = (FrameworkElement)overlay.FindName("ModeSwitcherPanel")!;
+                Assert.Equal(Visibility.Visible, switcher.Visibility);
+
+                overlay.BeginSelectionDragForTest(new Point(30, 25));
+                Assert.Equal(Visibility.Collapsed, switcher.Visibility);
+
+                overlay.UpdateSelectionDragForTest(new Point(31, 26));
+                overlay.HandleLostMouseCapture(isLeftButtonStillPressed: false);
+                Assert.Equal(Visibility.Visible, switcher.Visibility);
+            }
+            finally
+            {
+                if (overlay.IsVisible)
+                    overlay.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void WindowEnumerator_ExcludesShellTrayAndSystemClasses()
+    {
+        Assert.True(WindowEnumerator.IsExcludedWindowClass("Shell_TrayWnd"));
+        Assert.True(WindowEnumerator.IsExcludedWindowClass("Shell_SecondaryTrayWnd"));
+        Assert.True(WindowEnumerator.IsExcludedWindowClass("NotifyIconOverflowWindow"));
+        Assert.True(WindowEnumerator.IsExcludedWindowClass("TopLevelWindowForOverflowXamlIsland"));
+        Assert.False(WindowEnumerator.IsExcludedWindowClass("Notepad"));
+    }
+
+    [Fact]
     public void EditorWindow_SmallScreenshot_CopyButtonFitsInsideWindowBounds()
     {
         RunOnSta(() =>

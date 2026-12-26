@@ -151,11 +151,13 @@ public partial class EditorWindow : Window
 
     private void HighlightActiveSwatch(Color color)
     {
-        var accent = (Brush)FindResource("AccentBrush");
         foreach (var btn in _swatchButtons)
         {
             var c = (Color)btn.Tag;
-            btn.BorderBrush = c == color ? accent : Brushes.Transparent;
+            if (c == color)
+                btn.SetResourceReference(BorderBrushProperty, "AccentBrush");
+            else
+                btn.BorderBrush = Brushes.Transparent;
         }
         CustomColorDot.Fill = new SolidColorBrush(color);
     }
@@ -564,6 +566,13 @@ public partial class EditorWindow : Window
 
     private void SaveAs()
     {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(_settings.SaveDirectory))
+                Directory.CreateDirectory(_settings.SaveDirectory);
+        }
+        catch { }
+
         var dialog = new SaveFileDialog
         {
             Title = "Сохранить скриншот",
@@ -585,6 +594,10 @@ public partial class EditorWindow : Window
                 BitmapSource final = EditorCanvas.RenderFinalImage();
                 SaveImageFormat format = ImageExportService.DetectFormatFromPath(dialog.FileName, _settings.ImageFormat);
                 ImageExportService.SaveToFile(final, dialog.FileName, format, _settings.JpegQuality);
+                if (_settings.CopyToClipboardAfterSave)
+                {
+                    ImageExportService.CopyToClipboard(final);
+                }
                 _onExported?.Invoke(final, dialog.FileName);
                 _onNotify("Сохранено", System.IO.Path.GetFileName(dialog.FileName), ToastKind.Success, dialog.FileName);
                 Close();

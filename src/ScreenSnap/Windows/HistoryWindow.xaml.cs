@@ -33,6 +33,8 @@ public partial class HistoryWindow : Window
     private readonly Action<BitmapSource> _onPinRequested;
     private readonly Action<string, string, ToastKind, string?> _onNotify;
     private readonly Action? _onOpenSettingsRequested;
+    private readonly Dictionary<string, BitmapSource?> _thumbnailCache = new(StringComparer.Ordinal);
+    private System.Windows.Controls.Primitives.UniformGrid? _cardsPanel;
     private AppSettings _settings;
     private bool _isClosed;
 
@@ -101,8 +103,31 @@ public partial class HistoryWindow : Window
     private void OnWindowClosed(object? sender, EventArgs e)
     {
         _isClosed = true;
+        _thumbnailCache.Clear();
         _historyService.HistoryChanged -= OnServiceHistoryChanged;
         ThemeService.ThemeChanged -= OnThemeChanged;
+    }
+
+    private void OnCardsPanelLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Primitives.UniformGrid grid)
+        {
+            _cardsPanel = grid;
+            UpdateGridColumns();
+        }
+    }
+
+    private void OnScrollViewerSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateGridColumns();
+    }
+
+    private void UpdateGridColumns()
+    {
+        if (_cardsPanel is null) return;
+        double avail = HistoryScrollViewer.ViewportWidth > 0 ? HistoryScrollViewer.ViewportWidth : HistoryScrollViewer.ActualWidth;
+        if (avail <= 0) return;
+        _cardsPanel.Columns = Math.Max(1, (int)((avail + 12) / 355));
     }
 
     private void RefreshEntries()
@@ -115,6 +140,16 @@ public partial class HistoryWindow : Window
         CountText.Text = $"{entries.Count} из {maxItems}";
         DisabledBanner.Visibility = _settings.EnableHistory ? Visibility.Collapsed : Visibility.Visible;
         ClearHistoryButton.IsEnabled = entries.Count > 0;
+
+        // Prune deleted IDs from thumbnail cache so memory stays bounded
+        var activeIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (ScreenshotHistoryEntry e in entries) activeIds.Add(e.Id);
+        var staleIds = new List<string>();
+        foreach (string cachedId in _thumbnailCache.Keys)
+        {
+            if (!activeIds.Contains(cachedId)) staleIds.Add(cachedId);
+        }
+        foreach (string staleId in staleIds) _thumbnailCache.Remove(staleId);
 
         CardsItemsControl.Items.Clear();
         if (entries.Count == 0)
@@ -130,16 +165,24 @@ public partial class HistoryWindow : Window
         DateTime today = DateTime.Today;
         foreach (ScreenshotHistoryEntry entry in entries)
         {
+            if (!_thumbnailCache.TryGetValue(entry.Id, out BitmapSource? thumb))
+            {
+                thumb = _historyService.LoadThumbnail(entry, decodePixelWidth: 340);
+                _thumbnailCache[entry.Id] = thumb;
+            }
+
             var card = new HistoryCardItem
             {
                 Entry = entry,
-                Thumbnail = _historyService.LoadThumbnail(entry, decodePixelWidth: 340),
+                Thumbnail = thumb,
                 TimeLabel = FormatTimestamp(entry.CreatedAt, today),
                 DimensionsLabel = $"{entry.PixelWidth} × {entry.PixelHeight}",
                 HasSavedFile = entry.HasExistingSavedFile
             };
             CardsItemsControl.Items.Add(card);
         }
+
+        UpdateGridColumns();
     }
 
     private static string FormatTimestamp(DateTime dt, DateTime today)

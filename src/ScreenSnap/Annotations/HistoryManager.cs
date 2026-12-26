@@ -39,6 +39,44 @@ public sealed class AddAnnotationCommand : IEditorCommand
     }
 }
 
+public sealed class AddStepAnnotationCommand : IEditorCommand
+{
+    private readonly IList<AnnotationItem> _annotations;
+    private readonly StepNumberAnnotation _item;
+    private readonly int _previousNextStep;
+    private readonly int _newNextStep;
+    private readonly Action<int> _setNextStep;
+
+    public string Description => "Добавить шаг";
+
+    public AddStepAnnotationCommand(
+        IList<AnnotationItem> annotations,
+        StepNumberAnnotation item,
+        int previousNextStep,
+        int newNextStep,
+        Action<int> setNextStep)
+    {
+        _annotations = annotations;
+        _item = item;
+        _previousNextStep = previousNextStep;
+        _newNextStep = newNextStep;
+        _setNextStep = setNextStep;
+    }
+
+    public void Execute()
+    {
+        if (!_annotations.Contains(_item))
+            _annotations.Add(_item);
+        _setNextStep(_newNextStep);
+    }
+
+    public void Undo()
+    {
+        _annotations.Remove(_item);
+        _setNextStep(_previousNextStep);
+    }
+}
+
 public sealed class RemoveAnnotationCommand : IEditorCommand
 {
     private readonly IList<AnnotationItem> _annotations;

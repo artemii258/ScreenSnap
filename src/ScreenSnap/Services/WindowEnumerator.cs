@@ -14,11 +14,17 @@ public sealed class WindowEnumerator
         "Windows.UI.Core.CoreWindow",
         "EdgeUiInputTopWndClass",
         "NativeHWNDHost",
+        "Shell_TrayWnd",
         "Shell_SecondaryTrayWnd",
+        "NotifyIconOverflowWindow",
+        "TopLevelWindowForOverflowXamlIsland",
         "ForegroundStaging",
         "MultitaskingViewFrame",
         "ApplicationManager_ImmersiveShellWindow"
     };
+
+    internal static bool IsExcludedWindowClass(string className) =>
+        ExcludedClassNames.Contains(className);
 
     public IReadOnlyList<WindowInfo> GetVisibleWindows(IntPtr? excludeHandle = null)
     {
@@ -82,16 +88,38 @@ public sealed class WindowEnumerator
     public static bool TryGetActiveWindowBounds(out RECT bounds)
     {
         bounds = default;
-        IntPtr hwnd = NativeMethods.GetForegroundWindow();
-        if (hwnd == IntPtr.Zero || NativeMethods.IsIconic(hwnd))
-            return false;
-
-        if (!TryGetAccurateWindowBounds(hwnd, out RECT raw))
-            return false;
-
         RECT virtualBounds = NativeMethods.GetVirtualScreenRect();
-        bounds = raw.Intersect(virtualBounds);
-        return !bounds.IsEmpty;
+        uint currentPid = (uint)Environment.ProcessId;
+        IntPtr shellWindow = NativeMethods.GetShellWindow();
+        IntPtr desktopWindow = NativeMethods.GetDesktopWindow();
+
+        IntPtr hwnd = NativeMethods.GetForegroundWindow();
+        if (hwnd != IntPtr.Zero
+            && hwnd != shellWindow
+            && hwnd != desktopWindow
+            && NativeMethods.IsWindowVisible(hwnd)
+            && !NativeMethods.IsIconic(hwnd)
+            && !IsWindowCloaked(hwnd))
+        {
+            NativeMethods.GetWindowThreadProcessId(hwnd, out uint pid);
+            string className = NativeMethods.GetWindowClassText(hwnd);
+            if (pid != currentPid && !IsExcludedWindowClass(className) && TryGetAccurateWindowBounds(hwnd, out RECT raw))
+            {
+                bounds = raw.Intersect(virtualBounds);
+                if (!bounds.IsEmpty)
+                    return true;
+            }
+        }
+
+        // Fall back to topmost visible user window (e.g. when focus is on the taskbar/tray menu)
+        IReadOnlyList<WindowInfo> visible = new WindowEnumerator().GetVisibleWindows();
+        if (visible.Count > 0)
+        {
+            bounds = visible[0].Bounds;
+            return !bounds.IsEmpty;
+        }
+
+        return false;
     }
 
     public static bool TryGetAccurateWindowBounds(IntPtr hWnd, out RECT bounds)

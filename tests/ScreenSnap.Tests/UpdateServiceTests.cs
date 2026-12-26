@@ -375,6 +375,75 @@ public sealed class UpdateServiceTests
     }
 
     [Fact]
+    public async Task DownloadAndVerifyInstallerAsync_WhenSha256UnavailableOrFetchFails_ThrowsAndDeletesTempFile()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "ScreenSnapUpdateMissingSha_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            byte[] payload = Encoding.UTF8.GetBytes("UNVERIFIED-INSTALLER-PAYLOAD");
+            var handler = new StubHttpMessageHandler(req =>
+            {
+                if (req.RequestUri!.AbsolutePath.EndsWith(".sha256", StringComparison.OrdinalIgnoreCase))
+                    return new HttpResponseMessage(HttpStatusCode.NotFound);
+
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) };
+            });
+
+            using var http = new HttpClient(handler);
+            var service = new UpdateService(http, new Version(1, 0, 0, 0));
+
+            var update = new ReleaseUpdateInfo(
+                new Version(1, 2, 0, 0),
+                "v1.2.0",
+                "notes",
+                "https://github.com/artemii258/ScreenSnap/releases/tag/v1.2.0",
+                "https://github.com/artemii258/ScreenSnap/releases/download/v1.2.0/ScreenSnap-Setup.exe",
+                "ScreenSnap-Setup.exe",
+                payload.Length,
+                ExpectedSha256: null,
+                Sha256FileUrl: "https://github.com/artemii258/ScreenSnap/releases/download/v1.2.0/ScreenSnap-Setup.exe.sha256");
+
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                service.DownloadAndVerifyInstallerAsync(update, progress: null, customTempDir: tempDir));
+
+            Assert.Empty(Directory.GetFiles(tempDir));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void CleanupOldUpdateInstallers_RemovesStaleSetupAndPartFilesOnly()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "ScreenSnapCleanup_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string exeFile = Path.Combine(tempDir, "ScreenSnap-Setup-1.0.1.exe");
+            string partFile = Path.Combine(tempDir, "ScreenSnap-Setup-1.0.2.exe.part");
+            string unrelated = Path.Combine(tempDir, "unrelated.txt");
+            File.WriteAllText(exeFile, "old");
+            File.WriteAllText(partFile, "partial");
+            File.WriteAllText(unrelated, "keep");
+
+            UpdateService.CleanupOldUpdateInstallers(tempDir);
+
+            Assert.False(File.Exists(exeFile));
+            Assert.False(File.Exists(partFile));
+            Assert.True(File.Exists(unrelated));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void AppSettings_AutoCheckUpdates_DefaultsTrue_AndCloneAndSettingsServiceRoundTrip()
     {
         var defaults = new AppSettings();
