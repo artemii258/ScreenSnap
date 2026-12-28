@@ -37,9 +37,16 @@ jobs:
             $raw = "${{ github.ref_name }}"
           }
           $version = $raw.Trim().TrimStart('v', 'V')
+          $parts = $version.Split('.')
+          $major = if ($parts.Length -ge 1) { [int]$parts[0] } else { 1 }
+          $minor = if ($parts.Length -ge 2) { [int]$parts[1] } else { 0 }
+          $patch = if ($parts.Length -ge 3) { [int]$parts[2] } else { 0 }
+          $rev   = if ($parts.Length -ge 4) { [int]$parts[3] } else { 0 }
+          $asmVersion = "$major.$minor.$patch.$rev"
           $tag = "v$version"
-          Write-Host "Building $tag ($version)"
+          Write-Host "Building $tag ($version, assembly $asmVersion)"
           "version=$version" >> $env:GITHUB_OUTPUT
+          "asm_version=$asmVersion" >> $env:GITHUB_OUTPUT
           "tag=$tag" >> $env:GITHUB_OUTPUT
 
       - name: Restore and test
@@ -51,7 +58,7 @@ jobs:
       - name: Publish single-file executable
         shell: pwsh
         run: |
-          dotnet publish src/ScreenSnap/ScreenSnap.csproj -c Release -r win-x64 --no-self-contained -p:PublishSingleFile=true -p:Version=${{ steps.ver.outputs.version }} -o publish --nologo
+          dotnet publish src/ScreenSnap/ScreenSnap.csproj -c Release -r win-x64 --no-self-contained -p:PublishSingleFile=true -p:Version=${{ steps.ver.outputs.version }} -p:AssemblyVersion=${{ steps.ver.outputs.asm_version }} -p:FileVersion=${{ steps.ver.outputs.asm_version }} -o publish --nologo
 
       - name: Ensure Inno Setup is installed
         shell: pwsh
@@ -62,15 +69,24 @@ jobs:
           }
           "ISCC=$iscc" >> $env:GITHUB_ENV
 
-      - name: Build installer and SHA-256 checksum
+      - name: Build installer and SHA-256 checksums
         shell: pwsh
         run: |
-          & "$env:ISCC" /Q "/DMyAppVersion=${{ steps.ver.outputs.version }}" "installer\ScreenSnap.iss"
+          $version = "${{ steps.ver.outputs.version }}"
+          & "$env:ISCC" /Q "/DAppVersion=$version" "/DMyAppVersion=$version" "installer\ScreenSnap.iss"
           $setupPath = "installer\output\ScreenSnap-Setup.exe"
+          $versionedName = "ScreenSnap-Setup-$version.exe"
+          $versionedPath = "installer\output\$versionedName"
+          Copy-Item -Path $setupPath -Destination $versionedPath -Force
+
           $hash = (Get-FileHash -Path $setupPath -Algorithm SHA256).Hash.ToLowerInvariant()
-          $line = "$hash  ScreenSnap-Setup.exe`n"
-          [System.IO.File]::WriteAllText("installer\output\ScreenSnap-Setup.exe.sha256", $line, (New-Object System.Text.UTF8Encoding($false)))
-          Write-Host "SHA256: $hash"
+          $versionedHash = (Get-FileHash -Path $versionedPath -Algorithm SHA256).Hash.ToLowerInvariant()
+
+          $sums = "$hash  ScreenSnap-Setup.exe`n$versionedHash  $versionedName`n"
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText("installer\output\SHA256SUMS.txt", $sums, $utf8NoBom)
+          [System.IO.File]::WriteAllText("installer\output\ScreenSnap-Setup.exe.sha256", "$hash  ScreenSnap-Setup.exe`n", $utf8NoBom)
+          Write-Host "SHA256SUMS:`n$sums"
 
       - name: Create or update GitHub Release
         shell: pwsh
@@ -78,9 +94,16 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "${{ steps.ver.outputs.tag }}"
+          $version = "${{ steps.ver.outputs.version }}"
+          $assets = @(
+            "installer\output\ScreenSnap-Setup.exe",
+            "installer\output\ScreenSnap-Setup-$version.exe",
+            "installer\output\SHA256SUMS.txt",
+            "installer\output\ScreenSnap-Setup.exe.sha256"
+          )
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag "installer\output\ScreenSnap-Setup.exe" "installer\output\ScreenSnap-Setup.exe.sha256" --clobber
+            gh release upload $tag @assets --clobber
           } else {
-            gh release create $tag "installer\output\ScreenSnap-Setup.exe" "installer\output\ScreenSnap-Setup.exe.sha256" --title "ScreenSnap $tag" --generate-notes
+            gh release create $tag @assets --title "ScreenSnap $tag" --generate-notes
           }

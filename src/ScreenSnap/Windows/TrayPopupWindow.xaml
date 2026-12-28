@@ -195,7 +195,8 @@
                                Foreground="{DynamicResource AccentBrush}"
                                VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis" />
-                    <TextBlock Grid.Column="1"
+                    <TextBlock x:Name="UpdateBannerActionText"
+                               Grid.Column="1"
                                Text="Обновить →"
                                FontSize="11.5"
                                FontWeight="Medium"

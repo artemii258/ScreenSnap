@@ -23,7 +23,8 @@ public partial class SettingsWindow : Window
     public SettingsWindow(
         AppSettings currentSettings,
         Func<Task<UpdateCheckResult>>? onCheckUpdatesAsync = null,
-        Action<ReleaseUpdateInfo>? onUpdateFound = null)
+        Action<ReleaseUpdateInfo>? onUpdateFound = null,
+        string? initialUpdateStatus = null)
     {
         InitializeComponent();
         ResultSettings = currentSettings.Clone();
@@ -34,6 +35,10 @@ public partial class SettingsWindow : Window
 
         _loading = true;
         LoadIntoUi(ResultSettings);
+        if (!string.IsNullOrWhiteSpace(initialUpdateStatus))
+        {
+            SetUpdateStatus(initialUpdateStatus);
+        }
         _loading = false;
 
         RegionHotkeyBox.BindingChanged += (_, _) => ValidateHotkeyConflicts();
@@ -71,10 +76,19 @@ public partial class SettingsWindow : Window
         HistoryLimitCombo.IsEnabled = s.EnableHistory;
 
         AutoCheckUpdatesCheck.IsChecked = s.AutoCheckUpdates;
+        AutoInstallUpdatesCheck.IsChecked = s.AutoInstallUpdates;
         VersionText.Text = $"v{UpdateService.FormatVersion(UpdateService.GetCurrentAppVersion())}";
 
         UpdateFilePreview();
         ValidateHotkeyConflicts();
+    }
+
+    public void SetUpdateStatus(string statusText)
+    {
+        UpdateStatusText.Text = statusText;
+        UpdateStatusText.Visibility = string.IsNullOrWhiteSpace(statusText)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
     }
 
     private async void OnCheckUpdatesClick(object sender, RoutedEventArgs e)
@@ -87,18 +101,11 @@ public partial class SettingsWindow : Window
         try
         {
             UpdateCheckResult result = await _onCheckUpdatesAsync();
+            SetUpdateStatus(UpdateService.FormatCheckStatusText(result, UpdateService.GetCurrentAppVersion()));
             switch (result.Status)
             {
                 case UpdateCheckStatus.UpdateAvailable when result.Update is not null:
                     _onUpdateFound?.Invoke(result.Update);
-                    break;
-                case UpdateCheckStatus.UpToDate:
-                    MessageBox.Show(
-                        this,
-                        $"У вас установлена актуальная версия ScreenSnap (v{UpdateService.FormatVersion(UpdateService.GetCurrentAppVersion())}).",
-                        "Обновления",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Information);
                     break;
                 case UpdateCheckStatus.Failed:
                     MessageBox.Show(
@@ -329,7 +336,12 @@ public partial class SettingsWindow : Window
             EnableHistory = EnableHistoryCheck.IsChecked == true,
             HistoryMaxItems = GetSelectedHistoryLimit(),
             AutoCheckUpdates = AutoCheckUpdatesCheck.IsChecked == true,
-            LastUpdateCheckUtc = ResultSettings.LastUpdateCheckUtc
+            AutoInstallUpdates = AutoInstallUpdatesCheck.IsChecked == true,
+            LastUpdateCheckUtc = ResultSettings.LastUpdateCheckUtc,
+            LastNotifiedUpdateVersion = ResultSettings.LastNotifiedUpdateVersion,
+            LastUpdateToastUtc = ResultSettings.LastUpdateToastUtc,
+            UpdateSnoozeUntilUtc = ResultSettings.UpdateSnoozeUntilUtc,
+            UpdateRemindCount = ResultSettings.UpdateRemindCount
         };
 
         DialogResult = true;

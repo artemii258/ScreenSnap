@@ -448,13 +448,20 @@ public sealed class WindowSmokeTests
                 Assert.True(saveButton.IsEnabled);
 
                 var autoUpdateCheck = (System.Windows.Controls.CheckBox)win.FindName("AutoCheckUpdatesCheck")!;
+                var autoInstallCheck = (System.Windows.Controls.CheckBox)win.FindName("AutoInstallUpdatesCheck")!;
+                var updateStatusText = (System.Windows.Controls.TextBlock)win.FindName("UpdateStatusText")!;
                 var versionText = (System.Windows.Controls.TextBlock)win.FindName("VersionText")!;
                 var checkUpdatesBtn = (System.Windows.Controls.Button)win.FindName("CheckUpdatesButton")!;
                 Assert.NotNull(autoUpdateCheck);
+                Assert.NotNull(autoInstallCheck);
+                Assert.NotNull(updateStatusText);
                 Assert.NotNull(versionText);
                 Assert.NotNull(checkUpdatesBtn);
                 Assert.True(autoUpdateCheck.IsChecked == true);
+                Assert.True(autoInstallCheck.IsChecked == true);
                 Assert.StartsWith("v", versionText.Text);
+                win.SetUpdateStatus("Установлена последняя версия v1.0.4 · проверено в 12:00.");
+                Assert.Contains("12:00", updateStatusText.Text);
 
                 // Assign same binding as WindowPicker (Ctrl + Shift + W) -> must detect conflict and disable Save
                 historyHotkeyBox.Binding = new HotkeyBinding(System.Windows.Input.Key.W, ctrl: true, shift: true);
@@ -708,6 +715,28 @@ public sealed class WindowSmokeTests
                 bannerBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                 Assert.Same(update, clickedUpdate);
                 Assert.True(closed);
+
+                // Ready-to-install banner shows "готово" / "Установить сейчас →"
+                var readyWin = new TrayPopupWindow(
+                    settings,
+                    historyService,
+                    _ => { }, () => { }, () => { }, () => { }, () => { }, () => { }, _ => { }, (_, _, _, _) => { },
+                    availableUpdate: update,
+                    onUpdateRequested: _ => { },
+                    isUpdateReady: true)
+                {
+                    AutoPositionNearCursor = false,
+                    Left = -10000,
+                    Top = -10000,
+                    ShowActivated = false
+                };
+                readyWin.Show();
+                readyWin.UpdateLayout();
+                var readyText = (System.Windows.Controls.TextBlock)readyWin.FindName("UpdateBannerText")!;
+                var readyAction = (System.Windows.Controls.TextBlock)readyWin.FindName("UpdateBannerActionText")!;
+                Assert.Contains("готово", readyText.Text);
+                Assert.Contains("Установить сейчас", readyAction.Text);
+                readyWin.Close();
             });
         }
         finally
@@ -715,6 +744,53 @@ public sealed class WindowSmokeTests
             if (Directory.Exists(tempDir))
                 Directory.Delete(tempDir, recursive: true);
         }
+    }
+
+    [Theory]
+    [InlineData(AppTheme.Dark)]
+    [InlineData(AppTheme.Light)]
+    public void UpdateToastWindow_RendersInBothThemes_AndInvokesAllThreeCallbacks(AppTheme theme)
+    {
+        RunOnSta(() =>
+        {
+            ThemeService.ApplyTheme(theme);
+            var update = new ReleaseUpdateInfo(
+                new Version(1, 0, 4, 0),
+                "v1.0.4",
+                "• Быстрый таймаут и резервный канал\n• Тихая установка без UAC\n• Третья строка не должна мешать",
+                "https://github.com/artemii258/ScreenSnap/releases/tag/v1.0.4",
+                "https://github.com/artemii258/ScreenSnap/releases/download/v1.0.4/ScreenSnap-Setup.exe",
+                "ScreenSnap-Setup.exe",
+                2600000,
+                ExpectedSha256: null,
+                Sha256FileUrl: null);
+
+            foreach (var (buttonName, expectedAction) in new[]
+            {
+                ("SnoozeButton", UpdateToastAction.Snooze),
+                ("InstallOnExitButton", UpdateToastAction.InstallOnExit),
+                ("UpdateNowButton", UpdateToastAction.UpdateNow)
+            })
+            {
+                UpdateToastAction? received = null;
+                var toast = new UpdateToastWindow(update, isReady: true, action => received = action)
+                {
+                    AutoPosition = false,
+                    Left = -10000,
+                    Top = -10000,
+                    ShowActivated = false
+                };
+                toast.Show();
+                toast.UpdateLayout();
+
+                var statusText = (System.Windows.Controls.TextBlock)toast.FindName("StatusText")!;
+                Assert.Contains("Готово к тихой установке", statusText.Text);
+
+                var btn = (System.Windows.Controls.Button)toast.FindName(buttonName)!;
+                btn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Assert.Equal(expectedAction, received);
+            }
+        });
     }
 
     [Fact]

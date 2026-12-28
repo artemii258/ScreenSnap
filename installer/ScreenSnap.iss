@@ -1,6 +1,9 @@
 #define MyAppName "ScreenSnap"
+#ifdef AppVersion
+  #define MyAppVersion AppVersion
+#endif
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.3"
+  #define MyAppVersion "1.0.4"
 #endif
 #define MyAppPublisher "ScreenSnap"
 #define MyAppExeName "ScreenSnap.exe"
@@ -26,7 +29,6 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
 CloseApplications=yes
 AppMutex=Local\ScreenSnap_SingleInstance_Mutex_v1
 DisableProgramGroupPage=yes
@@ -53,17 +55,23 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Запустить {#MyAppName} сейчас"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\{#MyAppExeName}"; Flags: nowait skipifnotsilent; Check: ShouldRelaunchAfterSilentUpdate
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait skipifnotsilent; Check: ShouldRelaunchNormal
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--minimized"; Flags: nowait skipifnotsilent; Check: ShouldRelaunchMinimized
 
 [Code]
 function ShouldRegisterStartupRegistry(): Boolean;
 begin
-  Result := ExpandConstant('{param:relaunch|0}') <> '1';
+  Result := not WizardSilent();
 end;
 
-function ShouldRelaunchAfterSilentUpdate(): Boolean;
+function ShouldRelaunchNormal(): Boolean;
 begin
-  Result := ExpandConstant('{param:relaunch|0}') = '1';
+  Result := (ExpandConstant('{param:RELAUNCH|0}') <> '0') and (ExpandConstant('{param:MINIMIZED|0}') <> '1');
+end;
+
+function ShouldRelaunchMinimized(): Boolean;
+begin
+  Result := (ExpandConstant('{param:RELAUNCH|0}') <> '0') and (ExpandConstant('{param:MINIMIZED|0}') = '1');
 end;
 function HasDotNet10InDirectory(const BaseDir: String): Boolean;
 var

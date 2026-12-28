@@ -27,7 +27,12 @@ public sealed class AppSettings
     public bool EnableHistory { get; set; } = true;
     public int HistoryMaxItems { get; set; } = 30;
     public bool AutoCheckUpdates { get; set; } = true;
+    public bool AutoInstallUpdates { get; set; } = true;
     public DateTime LastUpdateCheckUtc { get; set; } = DateTime.MinValue;
+    public string LastNotifiedUpdateVersion { get; set; } = string.Empty;
+    public DateTime? LastUpdateToastUtc { get; set; }
+    public DateTime? UpdateSnoozeUntilUtc { get; set; }
+    public int UpdateRemindCount { get; set; }
 
     public static string GetDefaultSaveDirectory()
     {
@@ -60,6 +65,11 @@ public sealed class AppSettings
         EnableHistory = EnableHistory,
         HistoryMaxItems = HistoryMaxItems,
         AutoCheckUpdates = AutoCheckUpdates,
-        LastUpdateCheckUtc = LastUpdateCheckUtc
+        AutoInstallUpdates = AutoInstallUpdates,
+        LastUpdateCheckUtc = LastUpdateCheckUtc,
+        LastNotifiedUpdateVersion = LastNotifiedUpdateVersion,
+        LastUpdateToastUtc = LastUpdateToastUtc,
+        UpdateSnoozeUntilUtc = UpdateSnoozeUntilUtc,
+        UpdateRemindCount = UpdateRemindCount
     };
 }

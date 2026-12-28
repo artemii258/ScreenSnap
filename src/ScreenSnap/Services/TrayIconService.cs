@@ -24,7 +24,11 @@ public sealed class TrayIconService : IDisposable
     private readonly ToolStripMenuItem _themeSystemItem;
     private readonly ToolStripMenuItem _themeLightItem;
     private readonly ToolStripMenuItem _themeDarkItem;
+    private readonly ToolStripMenuItem _checkUpdatesItem;
     private readonly Icon _trayIcon;
+    private Icon? _badgedIcon;
+    private readonly Font _defaultFont;
+    private readonly Font _boldFont;
     private bool _disposed;
 
     public event EventHandler<CaptureMode>? CaptureRequested;
@@ -61,7 +65,9 @@ public sealed class TrayIconService : IDisposable
 
         _historyItem = CreateMenuItem("История…", () => HistoryRequested?.Invoke(this, EventArgs.Empty));
         var openFolderItem = CreateMenuItem("Открыть папку скриншотов", () => OpenFolderRequested?.Invoke(this, EventArgs.Empty));
-        var checkUpdatesItem = CreateMenuItem("Проверить обновления", () => CheckUpdatesRequested?.Invoke(this, EventArgs.Empty));
+        _checkUpdatesItem = CreateMenuItem("Проверить обновления", () => CheckUpdatesRequested?.Invoke(this, EventArgs.Empty));
+        _defaultFont = _checkUpdatesItem.Font;
+        _boldFont = new Font(_defaultFont, FontStyle.Bold);
         var settingsItem = CreateMenuItem("Настройки…", () => SettingsRequested?.Invoke(this, EventArgs.Empty));
         var exitItem = CreateMenuItem("Выход", () => ExitRequested?.Invoke(this, EventArgs.Empty));
 
@@ -75,7 +81,7 @@ public sealed class TrayIconService : IDisposable
             _historyItem,
             openFolderItem,
             _themeMenu,
-            checkUpdatesItem,
+            _checkUpdatesItem,
             settingsItem,
             new ToolStripSeparator(),
             exitItem
@@ -140,6 +146,56 @@ public sealed class TrayIconService : IDisposable
     {
         if (_disposed) return;
         _notifyIcon.ShowBalloonTip(3500, title, message, icon);
+    }
+
+    public void SetUpdateAvailable(Version? version, bool isReady = false)
+    {
+        if (_disposed) return;
+
+        if (version is null)
+        {
+            _notifyIcon.Icon = _trayIcon;
+            _notifyIcon.Text = "ScreenSnap — ЛКМ открыть панель";
+            _checkUpdatesItem.Text = "Проверить обновления";
+            _checkUpdatesItem.Font = _defaultFont;
+            return;
+        }
+
+        _badgedIcon ??= CreateBadgedIcon(_trayIcon);
+        _notifyIcon.Icon = _badgedIcon;
+
+        string ver = UpdateService.FormatVersion(version);
+        string tooltip = $"ScreenSnap — обновление v{ver}";
+        _notifyIcon.Text = tooltip.Length > 63 ? tooltip[..63] : tooltip;
+        _checkUpdatesItem.Text = isReady ? $"Установить обновление v{ver}" : $"Обновить до v{ver}…";
+        _checkUpdatesItem.Font = _boldFont;
+    }
+
+    private static Icon CreateBadgedIcon(Icon baseIcon)
+    {
+        using var bmp = new Bitmap(32, 32);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Color.Transparent);
+            g.DrawIcon(baseIcon, new Rectangle(0, 0, 32, 32));
+
+            using var outlineBrush = new SolidBrush(Color.FromArgb(24, 24, 37));
+            using var dotBrush = new SolidBrush(Color.FromArgb(137, 180, 250));
+            g.FillEllipse(outlineBrush, 19f, 0f, 13f, 13f);
+            g.FillEllipse(dotBrush, 21f, 2f, 9f, 9f);
+        }
+
+        IntPtr hIcon = bmp.GetHicon();
+        try
+        {
+            using var tmp = Icon.FromHandle(hIcon);
+            return (Icon)tmp.Clone();
+        }
+        finally
+        {
+            DestroyIcon(hIcon);
+        }
     }
 
     private static ToolStripMenuItem CreateMenuItem(string text, Action onClick)
@@ -223,6 +279,8 @@ public sealed class TrayIconService : IDisposable
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
         _menu.Dispose();
+        _boldFont.Dispose();
+        _badgedIcon?.Dispose();
         _trayIcon.Dispose();
     }
 

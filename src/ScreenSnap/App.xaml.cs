@@ -9,6 +9,7 @@ using System.Windows;
 using System.Windows.Forms;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using Sentry;
 using ScreenSnap.Models;
 using ScreenSnap.Native;
@@ -22,6 +23,9 @@ public partial class App : Application
 {
     private const string SingleInstanceMutexName = @"Local\ScreenSnap_SingleInstance_Mutex_v1";
     private const string SentryDsn = "https://330ba21fa31be68c0ee7421a4ad3306c@o4512644650762240.ingest.de.sentry.io/4512646024855632";
+    private static readonly TimeSpan UpdateSchedulerTickInterval = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan UpdateCheckWallClockInterval = TimeSpan.FromHours(4);
+    private static readonly TimeSpan PostTaskReminderDelay = TimeSpan.FromSeconds(15);
 
     private IDisposable? _sentryHandle;
     private Mutex? _singleInstanceMutex;
@@ -38,13 +42,32 @@ public partial class App : Application
     private TrayPopupWindow? _openTrayPopup;
     private UpdateDialogWindow? _openUpdateWindow;
     private DispatcherTimer? _updateCheckTimer;
+    private DispatcherTimer? _postTaskReminderTimer;
+    private Task<UpdateCheckResult>? _activeUpdateCheckTask;
+    private UpdateCheckResult? _lastUpdateCheckResult;
+    private CancellationTokenSource? _bgDownloadCts;
+    private Task? _bgDownloadTask;
     private ReleaseUpdateInfo? _pendingUpdate;
-    private Version? _lastNotifiedUpdateVersion;
-    private bool _isCheckingUpdates;
+    private string? _preparedInstallerPath;
+    private Version? _preparedUpdateVersion;
+    private Version? _autoInstallBlockedVersion;
+    private bool _installOnExitRequested;
+    private bool _powerModeSubscribed;
+    private int _openEditorCount;
+    private int _openPinCount;
     private DateTime _lastTrayPopupDeactivatedUtc = DateTime.MinValue;
     private bool _isCapturing;
     private bool _isShuttingDown;
     private bool _handlingUnhandledException;
+
+    private bool IsAppIdle =>
+        !_isCapturing
+        && _openEditorCount == 0
+        && _openPinCount == 0
+        && _openSettingsWindow is null
+        && _openHistoryWindow is null
+        && _openUpdateWindow is null
+        && _openTrayPopup is null;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -114,7 +137,7 @@ public partial class App : Application
         _settings = _settingsService.Load();
         _historyService = new ScreenshotHistoryService();
         _updateService = new UpdateService();
-        UpdateService.CleanupOldUpdateInstallers();
+        UpdateService.CleanupOldUpdateInstallers(minAge: TimeSpan.FromHours(1));
         ThemeService.ApplyTheme(_settings.Theme);
         ThemeService.StartSystemThemeMonitoring();
 
@@ -132,7 +155,17 @@ public partial class App : Application
         };
         _trayService.HistoryRequested += (_, _) => OpenHistory();
         _trayService.OpenFolderRequested += (_, _) => OpenScreenshotsFolder();
-        _trayService.CheckUpdatesRequested += async (_, _) => await CheckForUpdatesInteractiveAsync();
+        _trayService.CheckUpdatesRequested += async (_, _) =>
+        {
+            if (_pendingUpdate is not null && IsPreparedFor(_pendingUpdate.Version))
+            {
+                await TriggerInteractiveUpdateAsync(_pendingUpdate);
+            }
+            else
+            {
+                await CheckForUpdatesInteractiveAsync();
+            }
+        };
         _trayService.SettingsRequested += (_, _) => OpenSettings();
         _trayService.ExitRequested += (_, _) => ExitApplication();
 
@@ -142,9 +175,27 @@ public partial class App : Application
         _hotkeyService.HotkeyPressed += async (_, mode) => await StartCaptureAsync(mode, fromTrayMenu: false);
         _hotkeyService.HistoryHotkeyPressed += (_, _) => OpenHistory();
 
-        RegisterHotkeysAndWarnIfNeeded(showReadyBalloon: true);
-        _updateCheckTimer = new DispatcherTimer { Interval = TimeSpan.FromHours(1) };
-        _updateCheckTimer.Tick += async (_, _) => await CheckForUpdatesIfDueAsync();
+        bool startedMinimized = e.Args.Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
+        RegisterHotkeysAndWarnIfNeeded(showReadyBalloon: !startedMinimized);
+
+        _postTaskReminderTimer = new DispatcherTimer { Interval = PostTaskReminderDelay };
+        _postTaskReminderTimer.Tick += (_, _) =>
+        {
+            _postTaskReminderTimer?.Stop();
+            if (_isShuttingDown || !IsAppIdle || _pendingUpdate is null)
+                return;
+
+            if (UpdateService.ShouldShowUpdateReminder(_settings, _pendingUpdate.Version, DateTime.UtcNow, isStartup: false))
+            {
+                ShowUpdateToast(_pendingUpdate, isReady: IsPreparedFor(_pendingUpdate.Version));
+            }
+        };
+
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        _powerModeSubscribed = true;
+
+        _updateCheckTimer = new DispatcherTimer { Interval = UpdateSchedulerTickInterval };
+        _updateCheckTimer.Tick += async (_, _) => await CheckForUpdatesIfDueAsync(isStartup: false);
         _updateCheckTimer.Start();
         _ = CheckForUpdatesOnStartupAsync();
     }
@@ -257,7 +308,11 @@ public partial class App : Application
             _isCapturing = false;
             HandleOverlayResult(result);
         };
-        overlay.Closed += (_, _) => _isCapturing = false;
+        overlay.Closed += (_, _) =>
+        {
+            _isCapturing = false;
+            OnPossiblyReturnedToIdle();
+        };
         overlay.Show();
         return Task.CompletedTask;
     }
@@ -317,6 +372,12 @@ public partial class App : Application
             onPinRequested: img => OpenPinWindow(img, null, recordHistory: true),
             onNotify: ShowNotification,
             onExported: (img, savedPath) => _historyService.RecordIfEnabled(img, _settings, savedPath));
+        _openEditorCount++;
+        editor.Closed += (_, _) =>
+        {
+            _openEditorCount = Math.Max(0, _openEditorCount - 1);
+            OnPossiblyReturnedToIdle();
+        };
         editor.Show();
         editor.Activate();
     }
@@ -335,6 +396,12 @@ public partial class App : Application
             notify: ShowNotification,
             initialPhysicalBounds: physicalBounds,
             onSavedToHistory: (img, savedPath) => _historyService.RecordIfEnabled(img, _settings, savedPath));
+        _openPinCount++;
+        pin.Closed += (_, _) =>
+        {
+            _openPinCount = Math.Max(0, _openPinCount - 1);
+            OnPossiblyReturnedToIdle();
+        };
         pin.Show();
     }
 
@@ -364,7 +431,8 @@ public partial class App : Application
             onEditRequested: OpenEditor,
             onNotify: ShowNotification,
             availableUpdate: _pendingUpdate,
-            onUpdateRequested: OpenUpdateDialog);
+            onUpdateRequested: info => _ = TriggerInteractiveUpdateAsync(info),
+            isUpdateReady: _pendingUpdate is not null && IsPreparedFor(_pendingUpdate.Version));
 
         _openTrayPopup = win;
         win.Closed += (_, _) =>
@@ -377,6 +445,7 @@ public partial class App : Application
             {
                 _openTrayPopup = null;
             }
+            OnPossiblyReturnedToIdle();
         };
         win.Show();
     }
@@ -421,6 +490,7 @@ public partial class App : Application
         {
             if (ReferenceEquals(_openHistoryWindow, win))
                 _openHistoryWindow = null;
+            OnPossiblyReturnedToIdle();
         };
         win.Show();
         win.Activate();
@@ -437,12 +507,21 @@ public partial class App : Application
         // Temporarily unregister hotkeys while user edits them in Settings
         _hotkeyService.UnregisterAll();
 
+        string? initialUpdateStatus = _lastUpdateCheckResult is not null
+            ? UpdateService.FormatCheckStatusText(_lastUpdateCheckResult, UpdateService.GetCurrentAppVersion())
+            : null;
+
         var win = new SettingsWindow(
             _settings,
-            onCheckUpdatesAsync: CheckForUpdatesAsyncAndSaveTimestamp,
-            onUpdateFound: OpenUpdateDialog);
+            onCheckUpdatesAsync: CheckForUpdatesSharedAsync,
+            onUpdateFound: info => _ = TriggerInteractiveUpdateAsync(info),
+            initialUpdateStatus: initialUpdateStatus);
         _openSettingsWindow = win;
-        win.Closed += (_, _) => _openSettingsWindow = null;
+        win.Closed += (_, _) =>
+        {
+            _openSettingsWindow = null;
+            OnPossiblyReturnedToIdle();
+        };
 
         bool? saved = win.ShowDialog();
         if (_isShuttingDown)
@@ -453,14 +532,30 @@ public partial class App : Application
             DateTime latestCheck = _settings.LastUpdateCheckUtc > win.ResultSettings.LastUpdateCheckUtc
                 ? _settings.LastUpdateCheckUtc
                 : win.ResultSettings.LastUpdateCheckUtc;
+            string lastNotified = _settings.LastNotifiedUpdateVersion;
+            DateTime? lastToast = _settings.LastUpdateToastUtc;
+            DateTime? snoozeUntil = _settings.UpdateSnoozeUntilUtc;
+            int remindCount = _settings.UpdateRemindCount;
+
             _settings = win.ResultSettings;
             _settings.LastUpdateCheckUtc = latestCheck;
+            _settings.LastNotifiedUpdateVersion = lastNotified;
+            _settings.LastUpdateToastUtc = lastToast;
+            _settings.UpdateSnoozeUntilUtc = snoozeUntil;
+            _settings.UpdateRemindCount = remindCount;
             _settingsService.Save(_settings);
+
             _historyService.EnforceLimit(_settings.HistoryMaxItems);
             _openHistoryWindow?.UpdateSettings(_settings);
             ThemeService.ApplyTheme(_settings.Theme);
             SettingsService.ApplyRunAtStartup(_settings.RunAtStartup);
             _trayService.UpdateShortcutLabels(_settings);
+
+            if (_settings.AutoInstallUpdates && _pendingUpdate is not null)
+            {
+                EnsureBackgroundDownloadStarted(_pendingUpdate);
+            }
+
             ShowNotification("Настройки сохранены", "Новые параметры применены.", ToastKind.Success, null);
         }
         else
@@ -528,21 +623,106 @@ public partial class App : Application
         ToastNotificationWindow.ShowToast(title, message, kind, filePathToReveal);
     }
 
-    private async Task<UpdateCheckResult> CheckForUpdatesAsyncAndSaveTimestamp()
+    private bool IsPreparedFor(Version version) =>
+        _preparedUpdateVersion == UpdateService.NormalizeVersion(version)
+        && !string.IsNullOrWhiteSpace(_preparedInstallerPath)
+        && File.Exists(_preparedInstallerPath);
+
+    private void UpdateTrayBadge()
+    {
+        if (_pendingUpdate is null)
+        {
+            _trayService.SetUpdateAvailable(null, isReady: false);
+            return;
+        }
+
+        _trayService.SetUpdateAvailable(_pendingUpdate.Version, isReady: IsPreparedFor(_pendingUpdate.Version));
+    }
+
+    private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode != PowerModes.Resume || _isShuttingDown)
+            return;
+
+        Dispatcher.BeginInvoke(() => _ = CheckForUpdatesIfDueAsync(isStartup: false));
+    }
+
+    private void OnPossiblyReturnedToIdle()
+    {
+        if (_isShuttingDown || _pendingUpdate is null)
+        {
+            _postTaskReminderTimer?.Stop();
+            return;
+        }
+
+        if (!IsAppIdle)
+            return;
+
+        _ = TryStartBackgroundSilentInstallIfReadyAsync();
+
+        if (UpdateService.ShouldShowUpdateReminder(_settings, _pendingUpdate.Version, DateTime.UtcNow, isStartup: false))
+        {
+            _postTaskReminderTimer?.Stop();
+            _postTaskReminderTimer?.Start();
+        }
+    }
+
+    private Task<UpdateCheckResult> CheckForUpdatesSharedAsync()
+    {
+        if (_activeUpdateCheckTask is { IsCompleted: false } active)
+            return active;
+
+        Task<UpdateCheckResult> task = RunUpdateCheckAsync();
+        _activeUpdateCheckTask = task;
+        _ = task.ContinueWith(_ =>
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (ReferenceEquals(_activeUpdateCheckTask, task))
+                    _activeUpdateCheckTask = null;
+            });
+        }, TaskScheduler.Default);
+        return task;
+    }
+
+    private async Task<UpdateCheckResult> RunUpdateCheckAsync()
     {
         UpdateCheckResult result = await _updateService.CheckForUpdatesAsync();
+        if (_isShuttingDown)
+            return result;
+
+        _lastUpdateCheckResult = result;
+        DateTime checkedAt = result.CheckedAtUtc == default ? DateTime.UtcNow : result.CheckedAtUtc;
+
         if (result.Status == UpdateCheckStatus.UpdateAvailable && result.Update is not null)
         {
-            _pendingUpdate = result.Update;
-            _settings.LastUpdateCheckUtc = DateTime.UtcNow;
+            ReleaseUpdateInfo update = result.Update;
+            if (_pendingUpdate?.Version != update.Version)
+            {
+                _preparedInstallerPath = null;
+                _preparedUpdateVersion = null;
+                _installOnExitRequested = false;
+            }
+
+            _pendingUpdate = update;
+            _settings.LastUpdateCheckUtc = checkedAt;
+            UpdateService.ResetReminderIfNewerVersion(_settings, update.Version);
             _settingsService.Save(_settings);
+            UpdateTrayBadge();
         }
         else if (result.Status == UpdateCheckStatus.UpToDate)
         {
             _pendingUpdate = null;
-            _settings.LastUpdateCheckUtc = DateTime.UtcNow;
+            _preparedInstallerPath = null;
+            _preparedUpdateVersion = null;
+            _installOnExitRequested = false;
+            _settings.LastUpdateCheckUtc = checkedAt;
             _settingsService.Save(_settings);
+            UpdateTrayBadge();
         }
+
+        _openSettingsWindow?.SetUpdateStatus(
+            UpdateService.FormatCheckStatusText(result, UpdateService.GetCurrentAppVersion()));
         return result;
     }
 
@@ -550,8 +730,8 @@ public partial class App : Application
     {
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(5));
-            await CheckForUpdatesIfDueAsync();
+            await Task.Delay(TimeSpan.FromSeconds(6));
+            await CheckForUpdatesIfDueAsync(isStartup: true);
         }
         catch
         {
@@ -559,42 +739,203 @@ public partial class App : Application
         }
     }
 
-    private async Task CheckForUpdatesIfDueAsync()
+    private async Task CheckForUpdatesIfDueAsync(bool isStartup)
     {
-        if (_isShuttingDown || !_settings.AutoCheckUpdates || _isCheckingUpdates)
+        if (_isShuttingDown || !_settings.AutoCheckUpdates)
             return;
 
-        if ((DateTime.UtcNow - _settings.LastUpdateCheckUtc) < TimeSpan.FromHours(12))
-            return;
+        if (!isStartup && (DateTime.UtcNow - _settings.LastUpdateCheckUtc) < UpdateCheckWallClockInterval)
+        {
+            if (_pendingUpdate is not null)
+            {
+                if (_settings.AutoInstallUpdates)
+                {
+                    EnsureBackgroundDownloadStarted(_pendingUpdate);
+                }
 
-        _isCheckingUpdates = true;
+                await TryStartBackgroundSilentInstallIfReadyAsync();
+
+                if (IsAppIdle && UpdateService.ShouldShowUpdateReminder(_settings, _pendingUpdate.Version, DateTime.UtcNow, isStartup: false))
+                {
+                    ShowUpdateToast(_pendingUpdate, isReady: IsPreparedFor(_pendingUpdate.Version));
+                }
+            }
+            return;
+        }
+
         try
         {
-            UpdateCheckResult result = await CheckForUpdatesAsyncAndSaveTimestamp();
+            UpdateCheckResult result = await CheckForUpdatesSharedAsync();
             if (_isShuttingDown || result.Status != UpdateCheckStatus.UpdateAvailable || result.Update is null)
                 return;
 
             ReleaseUpdateInfo update = result.Update;
-            if (_lastNotifiedUpdateVersion != update.Version)
+            if (_settings.AutoInstallUpdates)
             {
-                _lastNotifiedUpdateVersion = update.Version;
-                string ver = UpdateService.FormatVersion(update.Version);
-                ToastNotificationWindow.ShowToast(
-                    $"Доступно обновление v{ver}",
-                    "Нажмите, чтобы просмотреть изменения и установить",
-                    ToastKind.Info,
-                    filePathToReveal: null,
-                    onClick: () => OpenUpdateDialog(update));
+                EnsureBackgroundDownloadStarted(update);
+            }
+
+            if (IsAppIdle && UpdateService.ShouldShowUpdateReminder(_settings, update.Version, DateTime.UtcNow, isStartup))
+            {
+                ShowUpdateToast(update, isReady: IsPreparedFor(update.Version));
             }
         }
         catch
         {
             // Never surface background update check errors as crashes
         }
-        finally
+    }
+
+    private void EnsureBackgroundDownloadStarted(ReleaseUpdateInfo update, bool force = false)
+    {
+        if (_isShuttingDown || (!force && !_settings.AutoInstallUpdates))
+            return;
+
+        if (IsPreparedFor(update.Version))
+            return;
+
+        if (_bgDownloadTask is { IsCompleted: false })
+            return;
+
+        _bgDownloadCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _bgDownloadCts = cts;
+        _bgDownloadTask = PreDownloadUpdateAsync(update, cts.Token);
+    }
+
+    private async Task PreDownloadUpdateAsync(ReleaseUpdateInfo update, CancellationToken ct)
+    {
+        try
         {
-            _isCheckingUpdates = false;
+            string? path = await _updateService.TryGetVerifiedPreparedInstallerAsync(update, ct: ct);
+            if (path is null)
+            {
+                path = await _updateService.DownloadAndVerifyInstallerAsync(
+                    update,
+                    progress: null,
+                    customTempDir: null,
+                    ct: ct);
+            }
+
+            if (ct.IsCancellationRequested || _isShuttingDown || _pendingUpdate?.Version != update.Version)
+                return;
+
+            _preparedInstallerPath = path;
+            _preparedUpdateVersion = UpdateService.NormalizeVersion(update.Version);
+            UpdateTrayBadge();
+
+            await TryStartBackgroundSilentInstallIfReadyAsync();
         }
+        catch (OperationCanceledException)
+        {
+            // Cancelled intentionally before interactive download or shutdown
+        }
+        catch (Exception ex)
+        {
+            LogUnhandledException(ex);
+        }
+    }
+
+    private async Task CancelBackgroundDownloadAsync()
+    {
+        CancellationTokenSource? cts = _bgDownloadCts;
+        Task? task = _bgDownloadTask;
+        _bgDownloadCts = null;
+        _bgDownloadTask = null;
+
+        if (cts is not null)
+        {
+            try { cts.Cancel(); } catch { }
+        }
+
+        if (task is not null)
+        {
+            try { await task; } catch { }
+        }
+
+        cts?.Dispose();
+    }
+
+    private async Task TryStartBackgroundSilentInstallIfReadyAsync()
+    {
+        if (_isShuttingDown
+            || !_settings.AutoInstallUpdates
+            || _installOnExitRequested
+            || !IsAppIdle
+            || _pendingUpdate is null)
+        {
+            return;
+        }
+
+        ReleaseUpdateInfo update = _pendingUpdate;
+        if (_autoInstallBlockedVersion == update.Version)
+            return;
+
+        if (_settings.UpdateSnoozeUntilUtc.HasValue && DateTime.UtcNow < _settings.UpdateSnoozeUntilUtc.Value)
+            return;
+
+        if (!IsPreparedFor(update.Version))
+            return;
+
+        string? verified = await _updateService.TryGetVerifiedPreparedInstallerAsync(update);
+        if (verified is null)
+        {
+            if (_pendingUpdate?.Version == update.Version)
+            {
+                _preparedInstallerPath = null;
+                _preparedUpdateVersion = null;
+                UpdateTrayBadge();
+            }
+            return;
+        }
+
+        if (_isShuttingDown
+            || !_settings.AutoInstallUpdates
+            || _installOnExitRequested
+            || !IsAppIdle
+            || _pendingUpdate?.Version != update.Version)
+        {
+            return;
+        }
+
+        TryLaunchSilentInstaller(verified, update.Version, relaunch: true, minimized: true);
+    }
+
+    private void ShowUpdateToast(ReleaseUpdateInfo update, bool isReady)
+    {
+        if (_isShuttingDown)
+            return;
+
+        UpdateService.RecordReminderShown(_settings, update.Version, DateTime.UtcNow);
+        _settingsService.Save(_settings);
+
+        UpdateToastWindow.ShowOrReplace(update, isReady, action =>
+        {
+            if (_isShuttingDown)
+                return;
+
+            switch (action)
+            {
+                case UpdateToastAction.Snooze:
+                    _settings.UpdateSnoozeUntilUtc = DateTime.UtcNow.AddHours(2);
+                    _settingsService.Save(_settings);
+                    break;
+
+                case UpdateToastAction.InstallOnExit:
+                    _installOnExitRequested = true;
+                    EnsureBackgroundDownloadStarted(update, force: true);
+                    ShowNotification(
+                        "Обновление запланировано",
+                        "Установится тихо при выходе из ScreenSnap.",
+                        ToastKind.Info,
+                        null);
+                    break;
+
+                case UpdateToastAction.UpdateNow:
+                    _ = TriggerInteractiveUpdateAsync(update);
+                    break;
+            }
+        });
     }
 
     private async Task CheckForUpdatesInteractiveAsync()
@@ -602,19 +943,19 @@ public partial class App : Application
         if (_isShuttingDown)
             return;
 
-        UpdateCheckResult result = await CheckForUpdatesAsyncAndSaveTimestamp();
+        UpdateCheckResult result = await CheckForUpdatesSharedAsync();
         if (_isShuttingDown)
             return;
 
         switch (result.Status)
         {
             case UpdateCheckStatus.UpdateAvailable when result.Update is not null:
-                OpenUpdateDialog(result.Update);
+                await TriggerInteractiveUpdateAsync(result.Update);
                 break;
             case UpdateCheckStatus.UpToDate:
                 ShowNotification(
                     "Обновлений нет",
-                    $"Установлена последняя версия v{UpdateService.FormatVersion(UpdateService.GetCurrentAppVersion())}.",
+                    UpdateService.FormatCheckStatusText(result, UpdateService.GetCurrentAppVersion()),
                     ToastKind.Success,
                     null);
                 break;
@@ -628,6 +969,44 @@ public partial class App : Application
         }
     }
 
+    private async Task TriggerInteractiveUpdateAsync(ReleaseUpdateInfo update)
+    {
+        if (_isShuttingDown)
+            return;
+
+        UpdateToastWindow.DismissCurrent();
+
+        if (IsPreparedFor(update.Version))
+        {
+            string? verified = await _updateService.TryGetVerifiedPreparedInstallerAsync(update);
+            if (_isShuttingDown)
+                return;
+
+            if (verified is not null)
+            {
+                if (!TryLaunchSilentInstaller(verified, update.Version, relaunch: true, minimized: false))
+                {
+                    ShowNotification(
+                        "Не удалось запустить установщик",
+                        "Запуск был отменён или заблокирован. Попробуйте позже.",
+                        ToastKind.Warning,
+                        null);
+                }
+                return;
+            }
+
+            _preparedInstallerPath = null;
+            _preparedUpdateVersion = null;
+            UpdateTrayBadge();
+        }
+
+        await CancelBackgroundDownloadAsync();
+        if (_isShuttingDown)
+            return;
+
+        OpenUpdateDialog(update);
+    }
+
     private void OpenUpdateDialog(ReleaseUpdateInfo update)
     {
         if (_isShuttingDown)
@@ -639,7 +1018,11 @@ public partial class App : Application
             return;
         }
 
-        var win = new UpdateDialogWindow(update, _updateService, InstallUpdateAndExit);
+        var win = new UpdateDialogWindow(
+            update,
+            _updateService,
+            installerPath => TryLaunchSilentInstaller(installerPath, update.Version, relaunch: true, minimized: false),
+            beforeDownloadAsync: CancelBackgroundDownloadAsync);
         if (_openSettingsWindow is not null && _openSettingsWindow.IsVisible)
         {
             win.Owner = _openSettingsWindow;
@@ -649,39 +1032,45 @@ public partial class App : Application
         {
             if (ReferenceEquals(_openUpdateWindow, win))
                 _openUpdateWindow = null;
+            OnPossiblyReturnedToIdle();
         };
         win.Show();
         win.Activate();
     }
 
-    private void InstallUpdateAndExit(string installerPath)
+    private bool TryLaunchSilentInstaller(string installerPath, Version updateVersion, bool relaunch, bool minimized)
     {
         if (_isShuttingDown)
-            return;
+            return false;
+
+        try
+        {
+            ProcessStartInfo psi = UpdateService.CreateSilentUpdateProcessStartInfo(installerPath, relaunch, minimized);
+            Process? started = Process.Start(psi);
+            if (started is null)
+            {
+                _autoInstallBlockedVersion = UpdateService.NormalizeVersion(updateVersion);
+                return false;
+            }
+        }
+        catch (Exception ex)
+        {
+            _autoInstallBlockedVersion = UpdateService.NormalizeVersion(updateVersion);
+            LogUnhandledException(ex);
+            return false;
+        }
 
         _isShuttingDown = true;
         CloseOwnedWindows();
         DisposeServicesAndMutex();
-
-        try
-        {
-            Process.Start(UpdateService.CreateSilentUpdateProcessStartInfo(installerPath));
-        }
-        catch (Exception ex)
-        {
-            LogUnhandledException(ex);
-            System.Windows.MessageBox.Show(
-                "Не удалось запустить установщик обновления: " + ex.Message,
-                "ScreenSnap — обновление",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
-        }
-
         Shutdown();
+        return true;
     }
 
     private void CloseOwnedWindows()
     {
+        UpdateToastWindow.DismissCurrent();
+
         if (_openSettingsWindow is not null)
         {
             try { _openSettingsWindow.Close(); } catch { }
@@ -709,9 +1098,20 @@ public partial class App : Application
 
     private void DisposeServicesAndMutex()
     {
+        if (_powerModeSubscribed)
+        {
+            SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            _powerModeSubscribed = false;
+        }
+
         ThemeService.StopSystemThemeMonitoring();
+        _postTaskReminderTimer?.Stop();
+        _postTaskReminderTimer = null;
         _updateCheckTimer?.Stop();
         _updateCheckTimer = null;
+        try { _bgDownloadCts?.Cancel(); } catch { }
+        _bgDownloadCts?.Dispose();
+        _bgDownloadCts = null;
         _hotkeyService?.Dispose();
         _trayService?.Dispose();
         _sentryHandle?.Dispose();
@@ -727,6 +1127,17 @@ public partial class App : Application
     private void ExitApplication()
     {
         if (_isShuttingDown) return;
+
+        if (_pendingUpdate is not null
+            && (_settings.AutoInstallUpdates || _installOnExitRequested)
+            && _autoInstallBlockedVersion != _pendingUpdate.Version
+            && IsPreparedFor(_pendingUpdate.Version)
+            && !string.IsNullOrWhiteSpace(_preparedInstallerPath))
+        {
+            if (TryLaunchSilentInstaller(_preparedInstallerPath, _pendingUpdate.Version, relaunch: false, minimized: false))
+                return;
+        }
+
         _isShuttingDown = true;
 
         CloseOwnedWindows();

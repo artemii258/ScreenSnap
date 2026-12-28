@@ -32,6 +32,7 @@ public partial class TrayPopupWindow : Window
     private readonly Action<string, string, ToastKind, string?> _onNotify;
     private readonly ReleaseUpdateInfo? _availableUpdate;
     private readonly Action<ReleaseUpdateInfo>? _onUpdateRequested;
+    private readonly bool _isUpdateReady;
     private bool _isClosing;
 
     public bool AutoPositionNearCursor { get; set; } = true;
@@ -49,7 +50,8 @@ public partial class TrayPopupWindow : Window
         Action<BitmapSource> onEditRequested,
         Action<string, string, ToastKind, string?> onNotify,
         ReleaseUpdateInfo? availableUpdate = null,
-        Action<ReleaseUpdateInfo>? onUpdateRequested = null)
+        Action<ReleaseUpdateInfo>? onUpdateRequested = null,
+        bool isUpdateReady = false)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(historyService);
@@ -76,6 +78,7 @@ public partial class TrayPopupWindow : Window
         _onNotify = onNotify;
         _availableUpdate = availableUpdate;
         _onUpdateRequested = onUpdateRequested;
+        _isUpdateReady = isUpdateReady;
 
         ApplyHotkeyLabels();
         UpdateThemeIcon(ThemeService.IsDark);
@@ -153,7 +156,17 @@ public partial class TrayPopupWindow : Window
     {
         if (_availableUpdate is not null && _onUpdateRequested is not null)
         {
-            UpdateBannerText.Text = $"Доступно обновление v{UpdateService.FormatVersion(_availableUpdate.Version)}";
+            string ver = UpdateService.FormatVersion(_availableUpdate.Version);
+            if (_isUpdateReady)
+            {
+                UpdateBannerText.Text = $"Обновление v{ver} готово";
+                UpdateBannerActionText.Text = "Установить сейчас →";
+            }
+            else
+            {
+                UpdateBannerText.Text = $"Доступно обновление v{ver}";
+                UpdateBannerActionText.Text = "Обновить →";
+            }
             UpdateBannerButton.Visibility = Visibility.Visible;
         }
         else

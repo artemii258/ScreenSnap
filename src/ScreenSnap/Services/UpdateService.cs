@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -17,13 +19,20 @@ public sealed class UpdateService
 {
     public const string DefaultRepositoryOwner = "artemii258";
     public const string DefaultRepositoryName = "ScreenSnap";
+    public const string DefaultTempFolderName = "ScreenSnap-Updates";
+    private const string LegacyTempFolderName = "ScreenSnapUpdates";
 
-    private static readonly TimeSpan MetadataTimeout = TimeSpan.FromSeconds(25);
-    private static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(6);
+    private static readonly TimeSpan PooledConnectionLifetime = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan ApiCheckTimeout = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan FallbackTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(10);
 
-    private static readonly HttpClient SharedHttpClient = CreateDefaultHttpClient();
+    private static readonly HttpClient SharedHttpClient = CreateDefaultHttpClient(allowAutoRedirect: true, DownloadTimeout);
+    private static readonly HttpClient SharedNoRedirectHttpClient = CreateDefaultHttpClient(allowAutoRedirect: false, FallbackTimeout);
 
     private readonly HttpClient _httpClient;
+    private readonly HttpClient _noRedirectHttpClient;
     private readonly Version _currentVersion;
     private readonly string _owner;
     private readonly string _repo;
@@ -32,15 +41,19 @@ public sealed class UpdateService
         HttpClient? httpClient = null,
         Version? currentVersion = null,
         string owner = DefaultRepositoryOwner,
-        string repo = DefaultRepositoryName)
+        string repo = DefaultRepositoryName,
+        HttpClient? noRedirectHttpClient = null)
     {
         _httpClient = httpClient ?? SharedHttpClient;
+        _noRedirectHttpClient = noRedirectHttpClient ?? httpClient ?? SharedNoRedirectHttpClient;
         _currentVersion = NormalizeVersion(currentVersion ?? GetCurrentAppVersion());
         _owner = owner;
         _repo = repo;
     }
 
     public Version CurrentVersion => _currentVersion;
+
+    public static string GetDefaultTempDir() => Path.Combine(Path.GetTempPath(), DefaultTempFolderName);
 
     public static Version GetCurrentAppVersion()
     {
@@ -98,22 +111,130 @@ public sealed class UpdateService
                || host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase);
     }
 
-    public static ProcessStartInfo CreateSilentUpdateProcessStartInfo(string installerPath)
+    public static ProcessStartInfo CreateSilentUpdateProcessStartInfo(
+        string installerPath,
+        bool relaunch = true,
+        bool minimized = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(installerPath);
-        return new ProcessStartInfo(
-            installerPath,
-            "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /relaunch=1")
+        string relaunchFlag = relaunch ? "1" : "0";
+        string minimizedArg = relaunch && minimized ? " /MINIMIZED=1" : string.Empty;
+        string args = $"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /RELAUNCH={relaunchFlag}{minimizedArg}";
+        return new ProcessStartInfo(installerPath, args)
         {
             UseShellExecute = true
         };
     }
 
+    public static bool IsNewerThanLastNotified(AppSettings settings, Version latestVersion)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        Version normalizedLatest = NormalizeVersion(latestVersion);
+        if (!TryParseNormalizedVersion(settings.LastNotifiedUpdateVersion, out Version notifiedVersion))
+            return true;
+
+        return normalizedLatest > notifiedVersion;
+    }
+
+    public static bool ResetReminderIfNewerVersion(AppSettings settings, Version latestVersion)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (!IsNewerThanLastNotified(settings, latestVersion))
+            return false;
+
+        settings.LastNotifiedUpdateVersion = FormatVersion(latestVersion);
+        settings.UpdateRemindCount = 0;
+        settings.UpdateSnoozeUntilUtc = null;
+        settings.LastUpdateToastUtc = null;
+        return true;
+    }
+
+    public static bool ShouldShowUpdateReminder(
+        AppSettings settings,
+        Version latestVersion,
+        DateTime nowUtc,
+        bool isStartup)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        bool isNewer = IsNewerThanLastNotified(settings, latestVersion);
+        if (!isNewer && settings.UpdateSnoozeUntilUtc.HasValue && nowUtc < settings.UpdateSnoozeUntilUtc.Value)
+            return false;
+
+        if (isStartup)
+            return true;
+
+        if (isNewer || !settings.LastUpdateToastUtc.HasValue)
+            return true;
+
+        TimeSpan interval = settings.UpdateRemindCount < 3
+            ? TimeSpan.FromHours(2)
+            : TimeSpan.FromHours(6);
+
+        return (nowUtc - settings.LastUpdateToastUtc.Value) >= interval;
+    }
+
+    public static void RecordReminderShown(AppSettings settings, Version latestVersion, DateTime nowUtc)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (IsNewerThanLastNotified(settings, latestVersion))
+        {
+            settings.LastNotifiedUpdateVersion = FormatVersion(latestVersion);
+            settings.UpdateRemindCount = 1;
+            settings.UpdateSnoozeUntilUtc = null;
+        }
+        else
+        {
+            settings.LastNotifiedUpdateVersion = FormatVersion(latestVersion);
+            settings.UpdateRemindCount++;
+        }
+
+        settings.LastUpdateToastUtc = nowUtc;
+    }
+
+    public static string FormatCheckStatusText(UpdateCheckResult result, Version currentVersion)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        DateTime utc = result.CheckedAtUtc == default ? DateTime.UtcNow : result.CheckedAtUtc;
+        string time = utc.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
+        string fallbackSuffix = result.UsedFallback ? " (резервный канал)" : string.Empty;
+
+        return result.Status switch
+        {
+            UpdateCheckStatus.UpToDate =>
+                $"Установлена последняя версия v{FormatVersion(currentVersion)} · проверено в {time}{fallbackSuffix}.",
+            UpdateCheckStatus.UpdateAvailable when result.Update is not null =>
+                $"Доступно обновление v{FormatVersion(result.Update.Version)} · проверено в {time}{fallbackSuffix}.",
+            _ =>
+                $"Ошибка проверки в {time}{fallbackSuffix}: {result.ErrorMessage ?? "нет связи с GitHub"}"
+        };
+    }
+
+    public static string ExtractShortReleaseNotes(string? releaseNotes, int maxLines = 2)
+    {
+        if (string.IsNullOrWhiteSpace(releaseNotes) || maxLines <= 0)
+            return "Улучшения и исправления ошибок.";
+
+        var cleaned = new List<string>(maxLines);
+        foreach (string rawLine in releaseNotes.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string line = rawLine.Trim().TrimStart('#').Trim();
+            if (string.IsNullOrWhiteSpace(line))
+                continue;
+
+            line = line.Replace("**", string.Empty, StringComparison.Ordinal);
+            cleaned.Add(line);
+            if (cleaned.Count >= maxLines)
+                break;
+        }
+
+        return cleaned.Count > 0 ? string.Join(Environment.NewLine, cleaned) : "Улучшения и исправления ошибок.";
+    }
+
     public async Task<UpdateCheckResult> CheckForUpdatesAsync(CancellationToken ct = default)
     {
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(MetadataTimeout);
-        CancellationToken reqCt = timeoutCts.Token;
+        using var apiTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        apiTimeoutCts.CancelAfter(ApiCheckTimeout);
+        CancellationToken reqCt = apiTimeoutCts.Token;
 
         string apiUrl = $"https://api.github.com/repos/{_owner}/{_repo}/releases/latest";
         try
@@ -125,19 +246,22 @@ public sealed class UpdateService
             using HttpResponseMessage response = await _httpClient.SendAsync(request, reqCt).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
-                return new UpdateCheckResult(UpdateCheckStatus.UpToDate);
+                return new UpdateCheckResult(UpdateCheckStatus.UpToDate, CheckedAtUtc: DateTime.UtcNow);
             }
 
-            if (response.StatusCode == HttpStatusCode.Forbidden || response.StatusCode == HttpStatusCode.TooManyRequests)
+            if (response.StatusCode == HttpStatusCode.Forbidden
+                || response.StatusCode == HttpStatusCode.TooManyRequests
+                || (int)response.StatusCode >= 500)
             {
-                return await CheckViaReleasesRedirectFallbackAsync(reqCt).ConfigureAwait(false);
+                return await CheckViaReleasesRedirectFallbackAsync(ct).ConfigureAwait(false);
             }
 
             if (!response.IsSuccessStatusCode)
             {
                 return new UpdateCheckResult(
                     UpdateCheckStatus.Failed,
-                    ErrorMessage: $"Сервер обновлений вернул код {(int)response.StatusCode}.");
+                    ErrorMessage: $"Сервер обновлений вернул код {(int)response.StatusCode}.",
+                    CheckedAtUtc: DateTime.UtcNow);
             }
 
             string json = await response.Content.ReadAsStringAsync(reqCt).ConfigureAwait(false);
@@ -146,7 +270,7 @@ public sealed class UpdateService
 
             if (GetBoolProperty(root, "draft") || GetBoolProperty(root, "prerelease"))
             {
-                return new UpdateCheckResult(UpdateCheckStatus.UpToDate);
+                return new UpdateCheckResult(UpdateCheckStatus.UpToDate, CheckedAtUtc: DateTime.UtcNow);
             }
 
             string? tagName = GetStringProperty(root, "tag_name");
@@ -154,21 +278,23 @@ public sealed class UpdateService
             {
                 return new UpdateCheckResult(
                     UpdateCheckStatus.Failed,
-                    ErrorMessage: "Не удалось распознать номер версии последнего релиза.");
+                    ErrorMessage: "Не удалось распознать номер версии последнего релиза.",
+                    CheckedAtUtc: DateTime.UtcNow);
             }
 
             if (latestVersion <= _currentVersion)
             {
-                return new UpdateCheckResult(UpdateCheckStatus.UpToDate);
+                return new UpdateCheckResult(UpdateCheckStatus.UpToDate, CheckedAtUtc: DateTime.UtcNow);
             }
 
             if (!root.TryGetProperty("assets", out JsonElement assetsEl) || assetsEl.ValueKind != JsonValueKind.Array)
             {
-                return new UpdateCheckResult(UpdateCheckStatus.UpToDate);
+                return new UpdateCheckResult(UpdateCheckStatus.UpToDate, CheckedAtUtc: DateTime.UtcNow);
             }
 
             JsonElement? chosenInstaller = null;
-            string? sha256FileUrl = null;
+            string? shaSumsUrl = null;
+            string? legacyShaUrl = null;
 
             foreach (JsonElement asset in assetsEl.EnumerateArray())
             {
@@ -177,13 +303,17 @@ public sealed class UpdateService
                 if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(url))
                     continue;
 
-                if (string.Equals(name, "ScreenSnap-Setup.exe.sha256", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(name, "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(name, "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
                 {
                     if (IsTrustedDownloadUri(url))
-                    {
-                        sha256FileUrl ??= url;
-                    }
+                        shaSumsUrl = url;
+                    continue;
+                }
+
+                if (string.Equals(name, "ScreenSnap-Setup.exe.sha256", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (IsTrustedDownloadUri(url))
+                        legacyShaUrl = url;
                     continue;
                 }
 
@@ -203,7 +333,7 @@ public sealed class UpdateService
 
             if (chosenInstaller is null)
             {
-                return new UpdateCheckResult(UpdateCheckStatus.UpToDate);
+                return new UpdateCheckResult(UpdateCheckStatus.UpToDate, CheckedAtUtc: DateTime.UtcNow);
             }
 
             string installerName = GetStringProperty(chosenInstaller.Value, "name") ?? "ScreenSnap-Setup.exe";
@@ -212,7 +342,8 @@ public sealed class UpdateService
             {
                 return new UpdateCheckResult(
                     UpdateCheckStatus.Failed,
-                    ErrorMessage: "Ссылка на загрузку установщика отклонена из соображений безопасности.");
+                    ErrorMessage: "Ссылка на загрузку установщика отклонена из соображений безопасности.",
+                    CheckedAtUtc: DateTime.UtcNow);
             }
 
             long sizeBytes = chosenInstaller.Value.TryGetProperty("size", out JsonElement sizeEl)
@@ -221,6 +352,8 @@ public sealed class UpdateService
                 : 0;
 
             string? expectedSha256 = ExtractSha256FromDigest(GetStringProperty(chosenInstaller.Value, "digest"));
+            string? primaryShaUrl = shaSumsUrl ?? legacyShaUrl;
+            string? fallbackShaUrl = shaSumsUrl is not null ? legacyShaUrl : null;
             string releaseNotes = GetStringProperty(root, "body")?.Trim() ?? string.Empty;
             string releasePageUrl = GetStringProperty(root, "html_url")
                                     ?? $"https://github.com/{_owner}/{_repo}/releases/latest";
@@ -234,9 +367,136 @@ public sealed class UpdateService
                 InstallerFileName: installerName,
                 InstallerSizeBytes: sizeBytes,
                 ExpectedSha256: expectedSha256,
-                Sha256FileUrl: sha256FileUrl);
+                Sha256FileUrl: primaryShaUrl,
+                FallbackSha256FileUrl: fallbackShaUrl);
 
-            return new UpdateCheckResult(UpdateCheckStatus.UpdateAvailable, Update: info);
+            return new UpdateCheckResult(UpdateCheckStatus.UpdateAvailable, Update: info, UsedFallback: false, CheckedAtUtc: DateTime.UtcNow);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            return await CheckViaReleasesRedirectFallbackAsync(ct).ConfigureAwait(false);
+        }
+        catch (HttpRequestException)
+        {
+            return await CheckViaReleasesRedirectFallbackAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            return new UpdateCheckResult(UpdateCheckStatus.Failed, ErrorMessage: ex.Message, CheckedAtUtc: DateTime.UtcNow);
+        }
+    }
+
+    private async Task<UpdateCheckResult> CheckViaReleasesRedirectFallbackAsync(CancellationToken ct)
+    {
+        using var fbCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        fbCts.CancelAfter(FallbackTimeout);
+        CancellationToken fbCt = fbCts.Token;
+
+        try
+        {
+            var latestUri = new Uri($"https://github.com/{_owner}/{_repo}/releases/latest");
+            using var request = new HttpRequestMessage(HttpMethod.Get, latestUri);
+            request.Headers.UserAgent.Add(new ProductInfoHeaderValue("ScreenSnap", FormatVersion(_currentVersion)));
+
+            using HttpResponseMessage response = await _noRedirectHttpClient
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, fbCt)
+                .ConfigureAwait(false);
+
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return new UpdateCheckResult(UpdateCheckStatus.UpToDate, UsedFallback: true, CheckedAtUtc: DateTime.UtcNow);
+            }
+
+            if ((int)response.StatusCode >= 400)
+            {
+                return new UpdateCheckResult(
+                    UpdateCheckStatus.Failed,
+                    ErrorMessage: $"Резервный канал GitHub вернул код {(int)response.StatusCode}.",
+                    UsedFallback: true,
+                    CheckedAtUtc: DateTime.UtcNow);
+            }
+
+            Uri? targetUri = response.Headers.Location is not null
+                ? (response.Headers.Location.IsAbsoluteUri ? response.Headers.Location : new Uri(latestUri, response.Headers.Location))
+                : response.RequestMessage?.RequestUri;
+
+            if (targetUri is null || !IsTrustedDownloadUri(targetUri.ToString()))
+            {
+                return new UpdateCheckResult(
+                    UpdateCheckStatus.Failed,
+                    ErrorMessage: "Не удалось получить ссылку на последний релиз GitHub.",
+                    UsedFallback: true,
+                    CheckedAtUtc: DateTime.UtcNow);
+            }
+
+            const string marker = "/releases/tag/";
+            string path = targetUri.AbsolutePath;
+            int idx = path.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (idx < 0)
+            {
+                return new UpdateCheckResult(UpdateCheckStatus.UpToDate, UsedFallback: true, CheckedAtUtc: DateTime.UtcNow);
+            }
+
+            string tagName = Uri.UnescapeDataString(path[(idx + marker.Length)..].TrimEnd('/'));
+            if (!TryParseNormalizedVersion(tagName, out Version latestVersion))
+            {
+                return new UpdateCheckResult(
+                    UpdateCheckStatus.Failed,
+                    ErrorMessage: "Не удалось распознать номер версии последнего релиза.",
+                    UsedFallback: true,
+                    CheckedAtUtc: DateTime.UtcNow);
+            }
+
+            if (latestVersion <= _currentVersion)
+            {
+                return new UpdateCheckResult(UpdateCheckStatus.UpToDate, UsedFallback: true, CheckedAtUtc: DateTime.UtcNow);
+            }
+
+            string escapedTag = Uri.EscapeDataString(tagName);
+            string installerUrl = $"https://github.com/{_owner}/{_repo}/releases/download/{escapedTag}/ScreenSnap-Setup.exe";
+            string shaSumsUrl = $"https://github.com/{_owner}/{_repo}/releases/download/{escapedTag}/SHA256SUMS.txt";
+            string legacyShaUrl = $"https://github.com/{_owner}/{_repo}/releases/download/{escapedTag}/ScreenSnap-Setup.exe.sha256";
+            string releasePageUrl = $"https://github.com/{_owner}/{_repo}/releases/tag/{escapedTag}";
+
+            using var headRequest = new HttpRequestMessage(HttpMethod.Head, installerUrl);
+            headRequest.Headers.UserAgent.Add(new ProductInfoHeaderValue("ScreenSnap", FormatVersion(_currentVersion)));
+
+            using HttpResponseMessage headResponse = await _httpClient
+                .SendAsync(headRequest, HttpCompletionOption.ResponseHeadersRead, fbCt)
+                .ConfigureAwait(false);
+
+            if (headResponse.StatusCode == HttpStatusCode.NotFound)
+            {
+                return new UpdateCheckResult(UpdateCheckStatus.UpToDate, UsedFallback: true, CheckedAtUtc: DateTime.UtcNow);
+            }
+
+            if (!headResponse.IsSuccessStatusCode)
+            {
+                return new UpdateCheckResult(
+                    UpdateCheckStatus.Failed,
+                    ErrorMessage: $"Не удалось проверить файл обновления (код {(int)headResponse.StatusCode}).",
+                    UsedFallback: true,
+                    CheckedAtUtc: DateTime.UtcNow);
+            }
+
+            long sizeBytes = headResponse.Content.Headers.ContentLength ?? 0;
+            var info = new ReleaseUpdateInfo(
+                Version: latestVersion,
+                TagName: tagName,
+                ReleaseNotes: string.Empty,
+                ReleasePageUrl: releasePageUrl,
+                InstallerDownloadUrl: installerUrl,
+                InstallerFileName: "ScreenSnap-Setup.exe",
+                InstallerSizeBytes: sizeBytes,
+                ExpectedSha256: null,
+                Sha256FileUrl: shaSumsUrl,
+                FallbackSha256FileUrl: legacyShaUrl);
+
+            return new UpdateCheckResult(UpdateCheckStatus.UpdateAvailable, Update: info, UsedFallback: true, CheckedAtUtc: DateTime.UtcNow);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -244,95 +504,54 @@ public sealed class UpdateService
         }
         catch (Exception ex)
         {
-            return new UpdateCheckResult(UpdateCheckStatus.Failed, ErrorMessage: ex.Message);
+            return new UpdateCheckResult(
+                UpdateCheckStatus.Failed,
+                ErrorMessage: ex.Message,
+                UsedFallback: true,
+                CheckedAtUtc: DateTime.UtcNow);
         }
     }
 
-    private async Task<UpdateCheckResult> CheckViaReleasesRedirectFallbackAsync(CancellationToken ct)
+    public async Task<string?> TryGetVerifiedPreparedInstallerAsync(
+        ReleaseUpdateInfo update,
+        string? customTempDir = null,
+        CancellationToken ct = default)
     {
-        var latestUri = new Uri($"https://github.com/{_owner}/{_repo}/releases/latest");
-        using var request = new HttpRequestMessage(HttpMethod.Get, latestUri);
-        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("ScreenSnap", FormatVersion(_currentVersion)));
+        ArgumentNullException.ThrowIfNull(update);
+        string targetDir = string.IsNullOrWhiteSpace(customTempDir) ? GetDefaultTempDir() : customTempDir;
+        string finalPath = Path.Combine(targetDir, GetPreparedInstallerFileName(update.Version));
+        if (!File.Exists(finalPath))
+            return null;
 
-        using HttpResponseMessage response = await _httpClient
-            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
-            .ConfigureAwait(false);
+        string? expectedSha256 = await ResolveExpectedSha256Async(update, ct).ConfigureAwait(false);
+        if (expectedSha256 is null)
+            return null;
 
-        if (response.StatusCode == HttpStatusCode.NotFound)
+        try
         {
-            return new UpdateCheckResult(UpdateCheckStatus.UpToDate);
+            string actualSha256 = await Task.Run(async () =>
+            {
+                await using var fs = new FileStream(finalPath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
+                byte[] hash = await SHA256.HashDataAsync(fs, ct).ConfigureAwait(false);
+                return Convert.ToHexString(hash).ToLowerInvariant();
+            }, ct).ConfigureAwait(false);
+
+            if (!string.Equals(actualSha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                TryDeleteFile(finalPath);
+                return null;
+            }
+
+            return finalPath;
         }
-
-        Uri? targetUri = response.Headers.Location is not null
-            ? (response.Headers.Location.IsAbsoluteUri ? response.Headers.Location : new Uri(latestUri, response.Headers.Location))
-            : response.RequestMessage?.RequestUri;
-
-        if (targetUri is null || !IsTrustedDownloadUri(targetUri.ToString()))
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            return new UpdateCheckResult(
-                UpdateCheckStatus.Failed,
-                ErrorMessage: "Не удалось получить ссылку на последний релиз GitHub.");
+            throw;
         }
-
-        const string marker = "/releases/tag/";
-        string path = targetUri.AbsolutePath;
-        int idx = path.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
-        if (idx < 0)
+        catch (IOException)
         {
-            // Redirected to /releases (no releases published yet)
-            return new UpdateCheckResult(UpdateCheckStatus.UpToDate);
+            return null;
         }
-
-        string tagName = Uri.UnescapeDataString(path[(idx + marker.Length)..].TrimEnd('/'));
-        if (!TryParseNormalizedVersion(tagName, out Version latestVersion))
-        {
-            return new UpdateCheckResult(
-                UpdateCheckStatus.Failed,
-                ErrorMessage: "Не удалось распознать номер версии последнего релиза.");
-        }
-
-        if (latestVersion <= _currentVersion)
-        {
-            return new UpdateCheckResult(UpdateCheckStatus.UpToDate);
-        }
-
-        string escapedTag = Uri.EscapeDataString(tagName);
-        string installerUrl = $"https://github.com/{_owner}/{_repo}/releases/download/{escapedTag}/ScreenSnap-Setup.exe";
-        string sha256Url = $"https://github.com/{_owner}/{_repo}/releases/download/{escapedTag}/ScreenSnap-Setup.exe.sha256";
-        string releasePageUrl = $"https://github.com/{_owner}/{_repo}/releases/tag/{escapedTag}";
-
-        using var headRequest = new HttpRequestMessage(HttpMethod.Head, installerUrl);
-        headRequest.Headers.UserAgent.Add(new ProductInfoHeaderValue("ScreenSnap", FormatVersion(_currentVersion)));
-
-        using HttpResponseMessage headResponse = await _httpClient
-            .SendAsync(headRequest, HttpCompletionOption.ResponseHeadersRead, ct)
-            .ConfigureAwait(false);
-
-        if (headResponse.StatusCode == HttpStatusCode.NotFound)
-        {
-            return new UpdateCheckResult(UpdateCheckStatus.UpToDate);
-        }
-
-        if (!headResponse.IsSuccessStatusCode)
-        {
-            return new UpdateCheckResult(
-                UpdateCheckStatus.Failed,
-                ErrorMessage: $"Не удалось проверить файл обновления (код {(int)headResponse.StatusCode}).");
-        }
-
-        long sizeBytes = headResponse.Content.Headers.ContentLength ?? 0;
-        var info = new ReleaseUpdateInfo(
-            Version: latestVersion,
-            TagName: tagName,
-            ReleaseNotes: string.Empty,
-            ReleasePageUrl: releasePageUrl,
-            InstallerDownloadUrl: installerUrl,
-            InstallerFileName: "ScreenSnap-Setup.exe",
-            InstallerSizeBytes: sizeBytes,
-            ExpectedSha256: null,
-            Sha256FileUrl: sha256Url);
-
-        return new UpdateCheckResult(UpdateCheckStatus.UpdateAvailable, Update: info);
     }
 
     public async Task<string> DownloadAndVerifyInstallerAsync(
@@ -348,26 +567,16 @@ public sealed class UpdateService
             throw new InvalidOperationException("Недопустимый адрес загрузки установщика.");
         }
 
-        string? expectedSha256 = NormalizeHexSha256(update.ExpectedSha256);
-        if (expectedSha256 is null && IsTrustedDownloadUri(update.Sha256FileUrl))
-        {
-            using var shaCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            shaCts.CancelAfter(MetadataTimeout);
-            expectedSha256 = await FetchExpectedSha256Async(update.Sha256FileUrl!, update.InstallerFileName, shaCts.Token)
-                .ConfigureAwait(false);
-        }
-
+        string? expectedSha256 = await ResolveExpectedSha256Async(update, ct).ConfigureAwait(false);
         if (expectedSha256 is null)
         {
             throw new InvalidDataException("Не удалось получить контрольную сумму (SHA-256) для проверки обновления.");
         }
 
-        string targetDir = string.IsNullOrWhiteSpace(customTempDir)
-            ? Path.Combine(Path.GetTempPath(), "ScreenSnapUpdates")
-            : customTempDir;
+        string targetDir = string.IsNullOrWhiteSpace(customTempDir) ? GetDefaultTempDir() : customTempDir;
         Directory.CreateDirectory(targetDir);
 
-        string safeFileName = $"ScreenSnap-Setup-{FormatVersion(update.Version)}.exe";
+        string safeFileName = GetPreparedInstallerFileName(update.Version);
         string finalPath = Path.Combine(targetDir, safeFileName);
         string partPath = finalPath + ".part";
 
@@ -426,21 +635,29 @@ public sealed class UpdateService
         }
     }
 
-    public static void CleanupOldUpdateInstallers(string? customTempDir = null)
+    public static void CleanupOldUpdateInstallers(string? customTempDir = null, TimeSpan? minAge = null)
     {
         try
         {
-            string targetDir = string.IsNullOrWhiteSpace(customTempDir)
-                ? Path.Combine(Path.GetTempPath(), "ScreenSnapUpdates")
-                : customTempDir;
-            if (!Directory.Exists(targetDir))
-                return;
+            string[] dirs = string.IsNullOrWhiteSpace(customTempDir)
+                ? new[] { GetDefaultTempDir(), Path.Combine(Path.GetTempPath(), LegacyTempFolderName) }
+                : new[] { customTempDir };
 
-            foreach (string pattern in new[] { "ScreenSnap-Setup-*.exe", "ScreenSnap-Setup-*.part" })
+            DateTime nowUtc = DateTime.UtcNow;
+            foreach (string targetDir in dirs)
             {
-                foreach (string file in Directory.GetFiles(targetDir, pattern))
+                if (!Directory.Exists(targetDir))
+                    continue;
+
+                foreach (string pattern in new[] { "ScreenSnap-Setup-*.exe", "ScreenSnap-Setup-*.part" })
                 {
-                    TryDeleteFile(file);
+                    foreach (string file in Directory.GetFiles(targetDir, pattern))
+                    {
+                        if (minAge.HasValue && (nowUtc - File.GetLastWriteTimeUtc(file)) < minAge.Value)
+                            continue;
+
+                        TryDeleteFile(file);
+                    }
                 }
             }
         }
@@ -448,6 +665,34 @@ public sealed class UpdateService
         {
             // Ignore cleanup errors
         }
+    }
+
+    private static string GetPreparedInstallerFileName(Version version) =>
+        $"ScreenSnap-Setup-{FormatVersion(version)}.exe";
+
+    private async Task<string?> ResolveExpectedSha256Async(ReleaseUpdateInfo update, CancellationToken ct)
+    {
+        string? expectedSha256 = NormalizeHexSha256(update.ExpectedSha256);
+        if (expectedSha256 is not null)
+            return expectedSha256;
+
+        if (IsTrustedDownloadUri(update.Sha256FileUrl))
+        {
+            using var shaCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            shaCts.CancelAfter(FallbackTimeout);
+            expectedSha256 = await FetchExpectedSha256Async(update.Sha256FileUrl!, update.InstallerFileName, shaCts.Token)
+                .ConfigureAwait(false);
+        }
+
+        if (expectedSha256 is null && IsTrustedDownloadUri(update.FallbackSha256FileUrl))
+        {
+            using var shaCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            shaCts.CancelAfter(FallbackTimeout);
+            expectedSha256 = await FetchExpectedSha256Async(update.FallbackSha256FileUrl!, update.InstallerFileName, shaCts.Token)
+                .ConfigureAwait(false);
+        }
+
+        return expectedSha256;
     }
 
     private async Task<string?> FetchExpectedSha256Async(string shaUrl, string installerFileName, CancellationToken ct)
@@ -492,10 +737,19 @@ public sealed class UpdateService
         }
     }
 
-    private static HttpClient CreateDefaultHttpClient() => new()
+    private static HttpClient CreateDefaultHttpClient(bool allowAutoRedirect, TimeSpan timeout)
     {
-        Timeout = Timeout.InfiniteTimeSpan
-    };
+        var handler = new SocketsHttpHandler
+        {
+            ConnectTimeout = ConnectTimeout,
+            PooledConnectionLifetime = PooledConnectionLifetime,
+            AllowAutoRedirect = allowAutoRedirect
+        };
+        return new HttpClient(handler)
+        {
+            Timeout = timeout
+        };
+    }
 
     private static bool GetBoolProperty(JsonElement obj, string name) =>
         obj.TryGetProperty(name, out JsonElement el) && el.ValueKind == JsonValueKind.True;

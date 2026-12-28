@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using ScreenSnap.Models;
@@ -13,7 +14,8 @@ public partial class UpdateDialogWindow : Window
 {
     private readonly ReleaseUpdateInfo _update;
     private readonly UpdateService _updateService;
-    private readonly Action<string> _onReadyToInstall;
+    private readonly Func<string, bool> _onReadyToInstall;
+    private readonly Func<Task>? _beforeDownloadAsync;
     private CancellationTokenSource? _downloadCts;
     private bool _isDownloading;
 
@@ -21,6 +23,19 @@ public partial class UpdateDialogWindow : Window
         ReleaseUpdateInfo update,
         UpdateService updateService,
         Action<string> onReadyToInstall)
+        : this(update, updateService, path =>
+        {
+            onReadyToInstall(path);
+            return true;
+        })
+    {
+    }
+
+    public UpdateDialogWindow(
+        ReleaseUpdateInfo update,
+        UpdateService updateService,
+        Func<string, bool> onReadyToInstall,
+        Func<Task>? beforeDownloadAsync = null)
     {
         ArgumentNullException.ThrowIfNull(update);
         ArgumentNullException.ThrowIfNull(updateService);
@@ -31,6 +46,7 @@ public partial class UpdateDialogWindow : Window
         _update = update;
         _updateService = updateService;
         _onReadyToInstall = onReadyToInstall;
+        _beforeDownloadAsync = beforeDownloadAsync;
 
         SourceInitialized += (_, _) => NativeMethods.ApplyWindowChromeTheme(this, ThemeService.IsDark);
 
@@ -71,6 +87,11 @@ public partial class UpdateDialogWindow : Window
 
         try
         {
+            if (_beforeDownloadAsync is not null)
+            {
+                await _beforeDownloadAsync();
+            }
+
             string installerPath = await _updateService.DownloadAndVerifyInstallerAsync(
                 _update,
                 progress,
@@ -78,8 +99,17 @@ public partial class UpdateDialogWindow : Window
                 ct: _downloadCts.Token);
 
             _isDownloading = false;
-            _onReadyToInstall(installerPath);
-            Close();
+            bool launched = _onReadyToInstall(installerPath);
+            if (launched)
+            {
+                Close();
+            }
+            else
+            {
+                ResetUiAfterStop();
+                ErrorText.Text = "Не удалось запустить установщик обновления. Попробуйте позже.";
+                ErrorText.Visibility = Visibility.Visible;
+            }
         }
         catch (OperationCanceledException)
         {

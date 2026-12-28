@@ -4,14 +4,14 @@
         xmlns:controls="clr-namespace:ScreenSnap.Controls"
         Title="Настройки — ScreenSnap"
         Icon="pack://application:,,,/ScreenSnap;component/Assets/app.ico"
-        Width="570"
+        Width="600"
         MaxHeight="820"
         SizeToContent="Height"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource BgBaseBrush}"
         TextElement.Foreground="{DynamicResource TextPrimaryBrush}">
-    <Grid Margin="16,10,16,12" TextElement.Foreground="{DynamicResource TextPrimaryBrush}">
+    <Grid Margin="14,8,14,10" TextElement.Foreground="{DynamicResource TextPrimaryBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
@@ -24,17 +24,17 @@
                         BorderBrush="{DynamicResource BorderSubtleBrush}"
                         BorderThickness="1"
                         CornerRadius="10"
-                        Padding="13,8">
+                        Padding="12,6">
                     <StackPanel>
-                        <Grid Margin="0,0,0,4">
+                        <Grid Margin="0,0,0,3">
                             <TextBlock Text="Горячие клавиши"
                                        Foreground="{DynamicResource TextPrimaryBrush}"
-                                       FontSize="13.5"
+                                       FontSize="13"
                                        FontWeight="SemiBold"
                                        VerticalAlignment="Center" />
                             <Button Content="По умолчанию"
                                     Style="{StaticResource DarkButton}"
-                                    Padding="10,3"
+                                    Padding="10,2"
                                     FontSize="11.5"
                                     HorizontalAlignment="Right"
                                     Click="OnResetHotkeysClick" />
@@ -46,33 +46,33 @@
                                 <ColumnDefinition Width="205" />
                             </Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="33" />
-                                <RowDefinition Height="33" />
-                                <RowDefinition Height="33" />
-                                <RowDefinition Height="33" />
-                                <RowDefinition Height="33" />
+                                <RowDefinition Height="29" />
+                                <RowDefinition Height="29" />
+                                <RowDefinition Height="29" />
+                                <RowDefinition Height="29" />
+                                <RowDefinition Height="29" />
                             </Grid.RowDefinitions>
 
                             <TextBlock Grid.Row="0" Text="Снимок области" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
-                            <controls:HotkeyBox x:Name="RegionHotkeyBox" Grid.Row="0" Grid.Column="1" MinHeight="28" Padding="9,2" Margin="0,2" Style="{StaticResource DarkTextBox}" />
+                            <controls:HotkeyBox x:Name="RegionHotkeyBox" Grid.Row="0" Grid.Column="1" MinHeight="25" Padding="9,1" Margin="0,2" Style="{StaticResource DarkTextBox}" />
 
                             <TextBlock Grid.Row="1" Text="Выбор окна (мышкой)" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
-                            <controls:HotkeyBox x:Name="WindowPickerHotkeyBox" Grid.Row="1" Grid.Column="1" MinHeight="28" Padding="9,2" Margin="0,2" Style="{StaticResource DarkTextBox}" />
+                            <controls:HotkeyBox x:Name="WindowPickerHotkeyBox" Grid.Row="1" Grid.Column="1" MinHeight="25" Padding="9,1" Margin="0,2" Style="{StaticResource DarkTextBox}" />
 
                             <TextBlock Grid.Row="2" Text="Активное окно" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
-                            <controls:HotkeyBox x:Name="ActiveWindowHotkeyBox" Grid.Row="2" Grid.Column="1" MinHeight="28" Padding="9,2" Margin="0,2" Style="{StaticResource DarkTextBox}" />
+                            <controls:HotkeyBox x:Name="ActiveWindowHotkeyBox" Grid.Row="2" Grid.Column="1" MinHeight="25" Padding="9,1" Margin="0,2" Style="{StaticResource DarkTextBox}" />
 
                             <TextBlock Grid.Row="3" Text="Весь экран" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
-                            <controls:HotkeyBox x:Name="FullScreenHotkeyBox" Grid.Row="3" Grid.Column="1" MinHeight="28" Padding="9,2" Margin="0,2" Style="{StaticResource DarkTextBox}" />
+                            <controls:HotkeyBox x:Name="FullScreenHotkeyBox" Grid.Row="3" Grid.Column="1" MinHeight="25" Padding="9,1" Margin="0,2" Style="{StaticResource DarkTextBox}" />
 
                             <TextBlock Grid.Row="4" Text="История скриншотов" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
-                            <controls:HotkeyBox x:Name="HistoryHotkeyBox" Grid.Row="4" Grid.Column="1" MinHeight="28" Padding="9,2" Margin="0,2" Style="{StaticResource DarkTextBox}" />
+                            <controls:HotkeyBox x:Name="HistoryHotkeyBox" Grid.Row="4" Grid.Column="1" MinHeight="25" Padding="9,1" Margin="0,2" Style="{StaticResource DarkTextBox}" />
                         </Grid>
 
                         <TextBlock Text="Кликните на поле и нажмите комбинацию. Backspace — очистить, Esc — отменить."
-                                   FontSize="11"
+                                   FontSize="10.5"
                                    Foreground="{DynamicResource TextMutedBrush}"
-                                   Margin="0,4,0,0" />
+                                   Margin="0,3,0,0" />
 
                         <TextBlock x:Name="ConflictWarningText"
                                    FontSize="12"
@@ -85,47 +85,47 @@
                 </Border>
 
                 <!-- Section: Saving -->
-                <Border Margin="0,7,0,0"
+                <Border Margin="0,6,0,0"
                         Background="{DynamicResource BgSurfaceBrush}"
                         BorderBrush="{DynamicResource BorderSubtleBrush}"
                         BorderThickness="1"
                         CornerRadius="10"
-                        Padding="13,8">
+                        Padding="12,6">
                     <StackPanel>
                         <TextBlock Text="Сохранение файлов"
                                    Foreground="{DynamicResource TextPrimaryBrush}"
-                                   FontSize="13.5"
+                                   FontSize="13"
                                    FontWeight="SemiBold"
-                                   Margin="0,0,0,4" />
+                                   Margin="0,0,0,3" />
 
-                        <TextBlock Text="Папка по умолчанию" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2" />
+                        <TextBlock Text="Папка по умолчанию" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2" />
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBox x:Name="SaveDirTextBox" MinHeight="30" Style="{StaticResource DarkTextBox}" />
+                            <TextBox x:Name="SaveDirTextBox" MinHeight="27" Padding="9,2" Style="{StaticResource DarkTextBox}" />
                             <Button Grid.Column="1"
                                     Content="Обзор…"
                                     Style="{StaticResource DarkButton}"
-                                    MinHeight="30"
-                                    Padding="12,4"
+                                    MinHeight="27"
+                                    Padding="12,3"
                                     Margin="8,0,0,0"
                                     Click="OnBrowseFolderClick" />
                         </Grid>
 
-                        <Grid Margin="0,6,0,0">
+                        <Grid Margin="0,5,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="120" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Margin="0,0,10,0">
-                                <TextBlock Text="Шаблон имени файла" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2" />
-                                <TextBox x:Name="FilePatternTextBox" MinHeight="30" Style="{StaticResource DarkTextBox}" TextChanged="OnFilePreviewChanged" />
+                                <TextBlock Text="Шаблон имени файла" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2" />
+                                <TextBox x:Name="FilePatternTextBox" MinHeight="27" Padding="9,2" Style="{StaticResource DarkTextBox}" TextChanged="OnFilePreviewChanged" />
                             </StackPanel>
                             <StackPanel Grid.Column="1">
-                                <TextBlock Text="Формат" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2" />
-                                <ComboBox x:Name="FormatComboBox" MinHeight="30" Style="{StaticResource DarkComboBox}" SelectionChanged="OnFormatChanged">
+                                <TextBlock Text="Формат" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2" />
+                                <ComboBox x:Name="FormatComboBox" MinHeight="27" Style="{StaticResource DarkComboBox}" SelectionChanged="OnFormatChanged">
                                     <ComboBoxItem Content="PNG" Tag="Png" />
                                     <ComboBoxItem Content="JPEG" Tag="Jpeg" />
                                     <ComboBoxItem Content="BMP" Tag="Bmp" />
@@ -134,7 +134,7 @@
                         </Grid>
 
                         <TextBlock x:Name="FilePreviewText"
-                                   FontSize="11"
+                                   FontSize="10.5"
                                    Foreground="{DynamicResource TextMutedBrush}"
                                    Margin="0,3,0,0" />
 
@@ -158,18 +158,18 @@
                 </Border>
 
                 <!-- Section: Behavior, Theme & History -->
-                <Border Margin="0,7,0,0"
+                <Border Margin="0,6,0,0"
                         Background="{DynamicResource BgSurfaceBrush}"
                         BorderBrush="{DynamicResource BorderSubtleBrush}"
                         BorderThickness="1"
                         CornerRadius="10"
-                        Padding="13,8">
+                        Padding="12,6">
                     <StackPanel>
-                        <TextBlock Text="Оформление, поведение и история"
+                        <TextBlock Text="Оформление, поведение и обновления"
                                    Foreground="{DynamicResource TextPrimaryBrush}"
-                                   FontSize="13.5"
+                                   FontSize="13"
                                    FontWeight="SemiBold"
-                                   Margin="0,0,0,4" />
+                                   Margin="0,0,0,3" />
 
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -177,9 +177,9 @@
                                 <ColumnDefinition Width="230" />
                             </Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="33" />
-                                <RowDefinition Height="33" />
-                                <RowDefinition Height="33" />
+                                <RowDefinition Height="30" />
+                                <RowDefinition Height="30" />
+                                <RowDefinition Height="30" />
                             </Grid.RowDefinitions>
 
                             <TextBlock Grid.Row="0" Text="Тема оформления" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
@@ -205,10 +205,21 @@
                             </ComboBox>
                         </Grid>
 
-                        <CheckBox x:Name="AllMonitorsCheck" Content="«Весь экран» захватывает все мониторы" Margin="0,6,0,0" />
-                        <CheckBox x:Name="CopyOnSaveCheck" Content="Копировать в буфер обмена при сохранении файла" Margin="0,4,0,0" />
-                        <CheckBox x:Name="ShowNotificationsCheck" Content="Показывать уведомления о действиях" Margin="0,4,0,0" />
-                        <CheckBox x:Name="RunAtStartupCheck" Content="Запускать ScreenSnap вместе с Windows" Margin="0,4,0,0" />
+                        <Grid Margin="0,5,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <CheckBox x:Name="AllMonitorsCheck" Grid.Row="0" Grid.Column="0" Content="Захватывать все мониторы" FontSize="12" />
+                            <CheckBox x:Name="CopyOnSaveCheck" Grid.Row="0" Grid.Column="2" Content="Копировать в буфер при сохранении" FontSize="12" />
+                            <CheckBox x:Name="ShowNotificationsCheck" Grid.Row="1" Grid.Column="0" Content="Показывать уведомления" FontSize="12" Margin="0,4,0,0" />
+                            <CheckBox x:Name="RunAtStartupCheck" Grid.Row="1" Grid.Column="2" Content="Запускать вместе с Windows" FontSize="12" Margin="0,4,0,0" />
+                        </Grid>
 
                         <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,6,0,5" />
 
@@ -230,6 +241,7 @@
                                        Margin="10,0,8,0" />
                             <ComboBox x:Name="HistoryLimitCombo"
                                       Grid.Column="2"
+                                      MinHeight="27"
                                       Style="{StaticResource DarkComboBox}">
                                 <ComboBoxItem Content="10 снимков" Tag="10" />
                                 <ComboBoxItem Content="30 снимков" Tag="30" />
@@ -240,37 +252,51 @@
 
                         <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,6,0,5" />
 
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <CheckBox x:Name="AutoCheckUpdatesCheck"
-                                      Content="Проверять обновления автоматически"
-                                      VerticalAlignment="Center" />
-                            <TextBlock x:Name="VersionText"
-                                       Grid.Column="1"
-                                       Text="v1.0.0"
-                                       FontSize="11.5"
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <CheckBox x:Name="AutoCheckUpdatesCheck"
+                                          Content="Проверять обновления автоматически"
+                                          VerticalAlignment="Center" />
+                                <TextBlock x:Name="VersionText"
+                                           Grid.Column="1"
+                                           Text="v1.0.4"
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           VerticalAlignment="Center"
+                                           Margin="8,0" />
+                                <Button x:Name="CheckUpdatesButton"
+                                        Grid.Column="2"
+                                        Content="Проверить"
+                                        Style="{StaticResource DarkButton}"
+                                        Padding="10,3"
+                                        FontSize="12"
+                                        Click="OnCheckUpdatesClick" />
+                            </Grid>
+
+                            <CheckBox x:Name="AutoInstallUpdatesCheck"
+                                      Content="Предзагружать и устанавливать обновления тихо"
+                                      Margin="0,4,0,0" />
+
+                            <TextBlock x:Name="UpdateStatusText"
+                                       Text=""
+                                       FontSize="11"
                                        Foreground="{DynamicResource TextMutedBrush}"
-                                       VerticalAlignment="Center"
-                                       Margin="8,0" />
-                            <Button x:Name="CheckUpdatesButton"
-                                    Grid.Column="2"
-                                    Content="Проверить"
-                                    Style="{StaticResource DarkButton}"
-                                    Padding="10,4"
-                                    FontSize="12"
-                                    Click="OnCheckUpdatesClick" />
-                        </Grid>
+                                       TextWrapping="Wrap"
+                                       Margin="0,3,0,0"
+                                       Visibility="Collapsed" />
+                        </StackPanel>
                     </StackPanel>
                 </Border>
             </StackPanel>
         </ScrollViewer>
 
         <!-- Actions (pinned footer always visible) -->
-        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
             <Button Content="Отмена" Style="{StaticResource DarkButton}" MinWidth="96" Margin="0,0,8,0" Click="OnCancelClick" />
             <Button x:Name="SaveButton" Content="Сохранить" Style="{StaticResource AccentButton}" MinWidth="112" Click="OnSaveClick" />
         </StackPanel>

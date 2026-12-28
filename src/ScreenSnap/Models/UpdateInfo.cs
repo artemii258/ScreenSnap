@@ -18,9 +18,12 @@ public sealed record ReleaseUpdateInfo(
     string InstallerFileName,
     long InstallerSizeBytes,
     string? ExpectedSha256,
-    string? Sha256FileUrl);
+    string? Sha256FileUrl,
+    string? FallbackSha256FileUrl = null);
 
 public sealed record UpdateCheckResult(
     UpdateCheckStatus Status,
     ReleaseUpdateInfo? Update = null,
-    string? ErrorMessage = null);
+    string? ErrorMessage = null,
+    bool UsedFallback = false,
+    DateTime CheckedAtUtc = default);
