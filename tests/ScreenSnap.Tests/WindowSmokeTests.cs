@@ -892,6 +892,14 @@ public sealed class WindowSmokeTests
                 Assert.True(
                     copyRight <= editor.ActualWidth - 4,
                     $"CopyButton right edge ({copyRight:0.#}) overflows EditorWindow ActualWidth ({editor.ActualWidth:0.#}).");
+
+                // Also verify compact 1024x768 CI screen width (MinWidth = 880)
+                editor.Width = 880;
+                editor.UpdateLayout();
+                double compactCopyRight = copyBtn.TransformToAncestor(editor).Transform(new Point(copyBtn.ActualWidth, 0)).X;
+                Assert.True(
+                    compactCopyRight <= editor.ActualWidth - 4,
+                    $"CopyButton right edge ({compactCopyRight:0.#}) overflows compact EditorWindow ActualWidth ({editor.ActualWidth:0.#}).");
             }
             finally
             {

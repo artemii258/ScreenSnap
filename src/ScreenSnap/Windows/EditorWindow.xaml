@@ -4,7 +4,7 @@
         xmlns:controls="clr-namespace:ScreenSnap.Controls"
         Title="ScreenSnap — Редактор"
         Icon="pack://application:,,,/ScreenSnap;component/Assets/app.ico"
-        MinWidth="940"
+        MinWidth="880"
         MinHeight="480"
         Width="1080"
         Height="700"
@@ -303,16 +303,16 @@
                 Background="{DynamicResource BgSurfaceBrush}"
                 BorderBrush="{DynamicResource BorderSubtleBrush}"
                 BorderThickness="0,1,0,0"
-                Padding="12,8">
+                Padding="10,8">
             <DockPanel LastChildFill="False">
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
                     <TextBlock x:Name="DimensionsText"
                                FontSize="12"
                                Foreground="{DynamicResource TextSecondaryBrush}"
                                VerticalAlignment="Center"
-                               Margin="0,0,10,0" />
+                               Margin="0,0,8,0" />
 
-                    <Button Content="−" Style="{StaticResource DarkButton}" Width="28" Height="26" Padding="0" Click="OnZoomOutClick" ToolTip="Уменьшить (Ctrl+-)" />
+                    <Button Content="−" Style="{StaticResource DarkButton}" Width="26" Height="26" Padding="0" Click="OnZoomOutClick" ToolTip="Уменьшить (Ctrl+-)" />
                     <TextBlock x:Name="ZoomPercentText"
                                Text="100%"
                                FontSize="12"
@@ -320,35 +320,35 @@
                                Foreground="{DynamicResource TextPrimaryBrush}"
                                VerticalAlignment="Center"
                                TextAlignment="Center"
-                               Width="42" />
-                    <Button Content="+" Style="{StaticResource DarkButton}" Width="28" Height="26" Padding="0" Click="OnZoomInClick" ToolTip="Увеличить (Ctrl++)" />
-                    <Button Content="100%" Style="{StaticResource DarkButton}" Padding="8,3" FontSize="11.5" Margin="6,0,0,0" Click="OnZoom100Click" ToolTip="Масштаб 1:1 (Ctrl+1)" />
-                    <Button Content="По окну" Style="{StaticResource DarkButton}" Padding="8,3" FontSize="11.5" Margin="4,0,0,0" Click="OnZoomFitClick" ToolTip="Вписать в окно (Ctrl+0)" />
+                               Width="38" />
+                    <Button Content="+" Style="{StaticResource DarkButton}" Width="26" Height="26" Padding="0" Click="OnZoomInClick" ToolTip="Увеличить (Ctrl++)" />
+                    <Button Content="100%" Style="{StaticResource DarkButton}" Padding="7,3" FontSize="11.5" Margin="5,0,0,0" Click="OnZoom100Click" ToolTip="Масштаб 1:1 (Ctrl+1)" />
+                    <Button Content="По окну" Style="{StaticResource DarkButton}" Padding="7,3" FontSize="11.5" Margin="4,0,0,0" Click="OnZoomFitClick" ToolTip="Вписать в окно (Ctrl+0)" />
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-                    <Button x:Name="OcrButton" Style="{StaticResource DarkButton}" Padding="10,5" Margin="0,0,6,0" Click="OnOcrClick" ToolTip="Распознать текст офлайн (OCR)">
+                    <Button x:Name="OcrButton" Style="{StaticResource DarkButton}" Padding="8,5" Margin="0,0,5,0" Click="OnOcrClick" ToolTip="Распознать текст офлайн (OCR)">
                         <StackPanel Orientation="Horizontal">
-                            <Path Data="{StaticResource IconOcr}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.7" Width="14" Height="14" Stretch="Uniform" Margin="0,0,5,0" />
+                            <Path Data="{StaticResource IconOcr}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.7" Width="13" Height="13" Stretch="Uniform" Margin="0,0,4,0" />
                             <TextBlock x:Name="OcrButtonText" Text="Текст" />
                         </StackPanel>
                     </Button>
-                    <Button Style="{StaticResource DarkButton}" Padding="10,5" Margin="0,0,6,0" Click="OnPinClick" ToolTip="Закрепить поверх всех окон (Ctrl+P)">
+                    <Button Style="{StaticResource DarkButton}" Padding="8,5" Margin="0,0,5,0" Click="OnPinClick" ToolTip="Закрепить поверх всех окон (Ctrl+P)">
                         <StackPanel Orientation="Horizontal">
-                            <Path Data="{StaticResource IconPin}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.6" Width="14" Height="14" Stretch="Uniform" Margin="0,0,6,0" />
+                            <Path Data="{StaticResource IconPin}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.6" Width="13" Height="13" Stretch="Uniform" Margin="0,0,5,0" />
                             <TextBlock Text="Закрепить" />
                         </StackPanel>
                     </Button>
-                    <Button Content="Сохранить как…" Style="{StaticResource DarkButton}" Padding="10,5" Margin="0,0,6,0" Click="OnSaveAsClick" ToolTip="Сохранить как… (Ctrl+Shift+S)" />
-                    <Button x:Name="QuickSaveButton" Style="{StaticResource DarkButton}" Padding="10,5" Margin="0,0,6,0" Click="OnQuickSaveClick" ToolTip="Сохранить в папку по умолчанию (Ctrl+S)">
+                    <Button Content="Сохранить как…" Style="{StaticResource DarkButton}" Padding="8,5" Margin="0,0,5,0" Click="OnSaveAsClick" ToolTip="Сохранить как… (Ctrl+Shift+S)" />
+                    <Button x:Name="QuickSaveButton" Style="{StaticResource DarkButton}" Padding="8,5" Margin="0,0,5,0" Click="OnQuickSaveClick" ToolTip="Сохранить в папку по умолчанию (Ctrl+S)">
                         <StackPanel Orientation="Horizontal">
-                            <Path Data="{StaticResource IconSave}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.8" Width="14" Height="14" Stretch="Uniform" Margin="0,0,6,0" />
+                            <Path Data="{StaticResource IconSave}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.8" Width="13" Height="13" Stretch="Uniform" Margin="0,0,5,0" />
                             <TextBlock Text="Сохранить" />
                         </StackPanel>
                     </Button>
-                    <Button x:Name="CopyButton" Style="{StaticResource AccentButton}" Padding="12,5" Click="OnCopyClick" ToolTip="Копировать в буфер обмена (Ctrl+C)">
+                    <Button x:Name="CopyButton" Style="{StaticResource AccentButton}" Padding="10,5" Click="OnCopyClick" ToolTip="Копировать в буфер обмена (Ctrl+C)">
                         <StackPanel Orientation="Horizontal">
-                            <Path Data="{StaticResource IconCopy}" Stroke="{DynamicResource AccentForegroundBrush}" StrokeThickness="1.8" Width="14" Height="14" Stretch="Uniform" Margin="0,0,6,0" />
+                            <Path Data="{StaticResource IconCopy}" Stroke="{DynamicResource AccentForegroundBrush}" StrokeThickness="1.8" Width="13" Height="13" Stretch="Uniform" Margin="0,0,5,0" />
                             <TextBlock Text="Копировать" />
                         </StackPanel>
                     </Button>
