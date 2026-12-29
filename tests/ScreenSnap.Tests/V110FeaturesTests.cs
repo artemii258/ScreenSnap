@@ -52,21 +52,28 @@ public sealed class V110FeaturesTests
         return px;
     }
 
-    private static bool HasSystemWebPDecoder()
+    private static async Task<(uint Width, uint Height, byte[] Pixels)?> TryDecodeWithSystemWicWebPAsync(string path)
     {
         try
         {
-            foreach (var info in global::Windows.Graphics.Imaging.BitmapDecoder.GetDecoderInformationEnumerator())
-            {
-                if (info.FileExtensions.Any(ext => string.Equals(ext, ".webp", StringComparison.OrdinalIgnoreCase)))
-                    return true;
-            }
+            StorageFile file = await StorageFile.GetFileFromPathAsync(path);
+            using IRandomAccessStream stream = await file.OpenAsync(FileAccessMode.Read);
+            global::Windows.Graphics.Imaging.BitmapDecoder decoder = await global::Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream);
+            PixelDataProvider data = await decoder.GetPixelDataAsync(
+                BitmapPixelFormat.Bgra8,
+                BitmapAlphaMode.Straight,
+                new BitmapTransform(),
+                ExifOrientationMode.IgnoreExifOrientation,
+                ColorManagementMode.DoNotColorManage);
+            return (decoder.PixelWidth, decoder.PixelHeight, data.DetachPixelData());
         }
-        catch
+        catch (System.Runtime.InteropServices.COMException ex)
+            when (ex.HResult is unchecked((int)0x88982F8B) // WINCODEC_ERR_COMPONENTINITIALIZEFAILURE (Windows Server Store codec stub)
+                  or unchecked((int)0x88982F50)           // WINCODEC_ERR_COMPONENTNOTFOUND
+                  or unchecked((int)0x80040154))          // REGDB_E_CLASSNOTREG
         {
-            // Ignore when WIC enumeration is unavailable
+            return null;
         }
-        return false;
     }
 
     private static void AssertValidVp8lContainer(byte[] fileBytes, int expectedWidth, int expectedHeight)
@@ -126,7 +133,6 @@ public sealed class V110FeaturesTests
                     (byte)(255 - x * 255 / 39))))
             };
 
-            bool hasWicWebp = HasSystemWebPDecoder();
             foreach (var (name, src) in cases)
             {
                 string path = Path.Combine(tempDir, $"{name}.webp");
@@ -135,24 +141,14 @@ public sealed class V110FeaturesTests
                 byte[] fileBytes = await File.ReadAllBytesAsync(path);
                 AssertValidVp8lContainer(fileBytes, src.PixelWidth, src.PixelHeight);
 
-                if (!hasWicWebp)
+                var decoded = await TryDecodeWithSystemWicWebPAsync(path);
+                if (decoded is null)
                     continue;
 
-                // Independently decode using Windows.Graphics.Imaging (Microsoft.WebpImageExtension)
-                StorageFile file = await StorageFile.GetFileFromPathAsync(path);
-                using IRandomAccessStream stream = await file.OpenAsync(FileAccessMode.Read);
-                global::Windows.Graphics.Imaging.BitmapDecoder decoder = await global::Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream);
-                Assert.Equal((uint)src.PixelWidth, decoder.PixelWidth);
-                Assert.Equal((uint)src.PixelHeight, decoder.PixelHeight);
+                Assert.Equal((uint)src.PixelWidth, decoded.Value.Width);
+                Assert.Equal((uint)src.PixelHeight, decoded.Value.Height);
 
-                PixelDataProvider data = await decoder.GetPixelDataAsync(
-                    BitmapPixelFormat.Bgra8,
-                    BitmapAlphaMode.Straight,
-                    new BitmapTransform(),
-                    ExifOrientationMode.IgnoreExifOrientation,
-                    ColorManagementMode.DoNotColorManage);
-
-                byte[] actual = data.DetachPixelData();
+                byte[] actual = decoded.Value.Pixels;
                 byte[] expected = GetBgraBytes(src);
                 Assert.Equal(expected.Length, actual.Length);
                 for (int i = 0; i < expected.Length; i += 4)
@@ -550,7 +546,6 @@ public sealed class V110FeaturesTests
                         : Color.FromRgb((byte)(230 + (x % 4)), (byte)(233 + (y % 4)), 242))), true)
             };
 
-            bool hasWicWebp = HasSystemWebPDecoder();
             foreach (var (name, src, checkSmaller) in cases)
             {
                 string path = Path.Combine(tempDir, $"{name}.webp");
@@ -565,20 +560,14 @@ public sealed class V110FeaturesTests
                     Assert.True(fileBytes.Length < expected.Length, $"{name}: expected compressed ({fileBytes.Length}) < raw ({expected.Length})");
                 }
 
-                if (!hasWicWebp)
+                var decoded = await TryDecodeWithSystemWicWebPAsync(path);
+                if (decoded is null)
                     continue;
 
-                StorageFile file = await StorageFile.GetFileFromPathAsync(path);
-                using IRandomAccessStream stream = await file.OpenAsync(FileAccessMode.Read);
-                global::Windows.Graphics.Imaging.BitmapDecoder decoder = await global::Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream);
-                PixelDataProvider data = await decoder.GetPixelDataAsync(
-                    BitmapPixelFormat.Bgra8,
-                    BitmapAlphaMode.Straight,
-                    new BitmapTransform(),
-                    ExifOrientationMode.IgnoreExifOrientation,
-                    ColorManagementMode.DoNotColorManage);
+                Assert.Equal((uint)src.PixelWidth, decoded.Value.Width);
+                Assert.Equal((uint)src.PixelHeight, decoded.Value.Height);
 
-                byte[] actual = data.DetachPixelData();
+                byte[] actual = decoded.Value.Pixels;
                 Assert.Equal(expected.Length, actual.Length);
                 for (int i = 0; i < expected.Length; i += 4)
                 {
