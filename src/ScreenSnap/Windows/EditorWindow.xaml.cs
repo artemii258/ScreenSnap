@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -33,12 +34,19 @@ public partial class EditorWindow : Window
     private readonly Action<BitmapSource> _onPinRequested;
     private readonly Action<string, string, ToastKind, string?> _onNotify;
     private readonly Action<BitmapSource, string?>? _onExported;
+    private readonly Action<bool>? _onOcrStripPreferenceChanged;
     private readonly Button[] _swatchButtons;
     private readonly BeautifyOptions _beautifyOptions = new();
+    private readonly SolidColorBrush _pickedColorSwatchBrush = new(PresetColors[0]);
+    private readonly SolidColorBrush _customColorDotBrush = new(PresetColors[0]);
     private Button[] _beautifyPresetButtons = Array.Empty<Button>();
+    private Color _regularColor = PresetColors[0];
+    private Color _highlighterColor = PresetColors[2];
+    private Color _solidRedactColor = PresetColors[8];
 
     private double _zoom = 1.0;
     private bool _suppressStyleSync;
+    private bool _isSaving;
     private bool _isPanning;
     private bool _spaceHeld;
     private Point _panStartPoint;
@@ -50,7 +58,8 @@ public partial class EditorWindow : Window
         AppSettings settings,
         Action<BitmapSource> onPinRequested,
         Action<string, string, ToastKind, string?> onNotify,
-        Action<BitmapSource, string?>? onExported = null)
+        Action<BitmapSource, string?>? onExported = null,
+        Action<bool>? onOcrStripPreferenceChanged = null)
     {
         InitializeComponent();
 
@@ -58,6 +67,10 @@ public partial class EditorWindow : Window
         _onPinRequested = onPinRequested;
         _onNotify = onNotify;
         _onExported = onExported;
+        _onOcrStripPreferenceChanged = onOcrStripPreferenceChanged;
+
+        PickedColorSwatch.Background = _pickedColorSwatchBrush;
+        CustomColorDot.Fill = _customColorDotBrush;
 
         _swatchButtons = BuildColorSwatches();
         _beautifyPresetButtons = BuildBeautifyPresets();
@@ -168,7 +181,7 @@ public partial class EditorWindow : Window
             else
                 btn.BorderBrush = Brushes.Transparent;
         }
-        CustomColorDot.Fill = new SolidColorBrush(color);
+        _customColorDotBrush.Color = color;
     }
 
     private void SizeWindowToImage(BitmapSource image)
@@ -311,7 +324,7 @@ public partial class EditorWindow : Window
         BeautifyPreviewBorder.Padding = new Thickness(pad * _zoom);
         BeautifyPreviewBorder.CornerRadius = new CornerRadius(Math.Min(18, rad * 0.65));
         CanvasFrameBorder.CornerRadius = new CornerRadius(rad);
-        if (EditorCanvas.BaseImage is not null && rad > 0)
+        if (EditorCanvas.BaseImage is not null && rad > 0 && EditorCanvas.ActiveTool != EditorTool.Crop)
         {
             var clip = new RectangleGeometry(new Rect(0, 0, EditorCanvas.BaseImage.PixelWidth, EditorCanvas.BaseImage.PixelHeight), rad, rad);
             clip.Freeze();
@@ -327,7 +340,7 @@ public partial class EditorWindow : Window
 
     private void UpdateColorPickerHud(Color color)
     {
-        PickedColorSwatch.Background = new SolidColorBrush(color);
+        _pickedColorSwatchBrush.Color = color;
         PickedColorHexText.Text = $"#{color.R:X2}{color.G:X2}{color.B:X2}";
         PickedColorRgbText.Text = $"rgb({color.R}, {color.G}, {color.B})";
     }
@@ -339,6 +352,7 @@ public partial class EditorWindow : Window
         try
         {
             Clipboard.SetText(text);
+            _regularColor = color;
             EditorCanvas.ActiveColor = color;
             HighlightActiveSwatch(color);
             _onNotify("Цвет скопирован", text, ToastKind.Success, null);
@@ -385,7 +399,26 @@ public partial class EditorWindow : Window
             _ => null
         };
         if (btn is not null) btn.IsChecked = true;
+        if (EditorCanvas.SelectedAnnotation is null)
+        {
+            if (tool == EditorTool.Highlighter)
+            {
+                EditorCanvas.ActiveColor = _highlighterColor;
+                HighlightActiveSwatch(_highlighterColor);
+            }
+            else if (tool == EditorTool.Blur && EditorCanvas.ActiveBlurMode == BlurMode.Solid)
+            {
+                EditorCanvas.ActiveColor = _solidRedactColor;
+                HighlightActiveSwatch(_solidRedactColor);
+            }
+            else if (tool is not EditorTool.ColorPicker and not EditorTool.Ruler and not EditorTool.Crop and not EditorTool.Blur)
+            {
+                EditorCanvas.ActiveColor = _regularColor;
+                HighlightActiveSwatch(_regularColor);
+            }
+        }
         UpdateContextualPanels();
+        UpdateBeautifyPreview();
     }
 
     private void OnCanvasSelectionChanged(AnnotationItem? selected)
@@ -399,6 +432,29 @@ public partial class EditorWindow : Window
         if (selected is not null)
         {
             SyncStyleControlsFromSelection(selected);
+        }
+        else if (EditorCanvas.ActiveTool == EditorTool.Blur)
+        {
+            _suppressStyleSync = true;
+            try
+            {
+                BlurMode mode = EditorCanvas.ActiveBlurMode;
+                BlurModePixelateBtn.IsChecked = mode == BlurMode.Pixelate;
+                BlurModeBoxBtn.IsChecked = mode == BlurMode.BoxBlur;
+                BlurModeSolidBtn.IsChecked = mode == BlurMode.Solid;
+                BlurStrengthSlider.IsEnabled = mode != BlurMode.Solid;
+                BlurStrengthSlider.Value = Math.Clamp(EditorCanvas.BlurStrength, 4, 36);
+                BlurStrengthText.Text = EditorCanvas.BlurStrength.ToString();
+                if (mode == BlurMode.Solid)
+                {
+                    EditorCanvas.ActiveColor = _solidRedactColor;
+                    HighlightActiveSwatch(_solidRedactColor);
+                }
+            }
+            finally
+            {
+                _suppressStyleSync = false;
+            }
         }
 
         UpdateContextualPanels();
@@ -423,6 +479,13 @@ public partial class EditorWindow : Window
 
             if (selected is RectangleAnnotation r) ShapeFillToggle.IsChecked = r.IsFilled;
             else if (selected is EllipseAnnotation el) ShapeFillToggle.IsChecked = el.IsFilled;
+            else if (selected is FreehandAnnotation fh && fh.IsHighlighter)
+            {
+                HighlighterStraightToggle.IsChecked = fh.IsStraightLine;
+                int pct = (int)Math.Round(Math.Clamp(fh.HighlighterOpacity, 0.15, 0.85) * 100.0);
+                HighlighterOpacitySlider.Value = Math.Clamp(pct, 15, 75);
+                HighlighterOpacityText.Text = $"{(int)Math.Round(HighlighterOpacitySlider.Value)}%";
+            }
             else if (selected is TextAnnotation t)
             {
                 FontSizeSlider.Value = Math.Clamp(t.FontSize, 12, 72);
@@ -457,6 +520,7 @@ public partial class EditorWindow : Window
 
         bool showFill = tool is EditorTool.Rectangle or EditorTool.Ellipse
             || sel is RectangleAnnotation or EllipseAnnotation;
+        bool showHighlighter = tool == EditorTool.Highlighter || sel is FreehandAnnotation { IsHighlighter: true };
         bool showText = tool == EditorTool.Text || sel is TextAnnotation;
         bool showBlur = tool == EditorTool.Blur || sel is BlurAnnotation;
         bool showStep = tool == EditorTool.Step;
@@ -466,6 +530,7 @@ public partial class EditorWindow : Window
         bool showThickness = !showCrop && !showBlur && !showText && !showPicker && !showRuler;
 
         FillOptionsPanel.Visibility = showFill ? Visibility.Visible : Visibility.Collapsed;
+        HighlighterOptionsPanel.Visibility = showHighlighter ? Visibility.Visible : Visibility.Collapsed;
         TextOptionsPanel.Visibility = showText ? Visibility.Visible : Visibility.Collapsed;
         BlurOptionsPanel.Visibility = showBlur ? Visibility.Visible : Visibility.Collapsed;
         StepOptionsPanel.Visibility = showStep ? Visibility.Visible : Visibility.Collapsed;
@@ -477,6 +542,14 @@ public partial class EditorWindow : Window
 
     private void SetActiveColor(Color color)
     {
+        if (EditorCanvas.ActiveTool == EditorTool.Highlighter || EditorCanvas.SelectedAnnotation is FreehandAnnotation { IsHighlighter: true })
+            _highlighterColor = color;
+        else if ((EditorCanvas.ActiveTool == EditorTool.Blur && EditorCanvas.ActiveBlurMode == BlurMode.Solid)
+                 || EditorCanvas.SelectedAnnotation is BlurAnnotation { Mode: BlurMode.Solid })
+            _solidRedactColor = color;
+        else
+            _regularColor = color;
+
         EditorCanvas.ActiveColor = color;
         HighlightActiveSwatch(color);
 
@@ -553,6 +626,37 @@ public partial class EditorWindow : Window
         }
     }
 
+    private void OnHighlighterStraightToggleClick(object sender, RoutedEventArgs e)
+    {
+        bool straight = HighlighterStraightToggle.IsChecked == true;
+        EditorCanvas.HighlighterStraightLine = straight;
+
+        if (!_suppressStyleSync && EditorCanvas.SelectedAnnotation is FreehandAnnotation { IsHighlighter: true })
+        {
+            EditorCanvas.ApplyStyleToSelection(item =>
+            {
+                if (item is FreehandAnnotation fh) fh.IsStraightLine = straight;
+            }, "Режим маркера");
+        }
+    }
+
+    private void OnHighlighterOpacityChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (HighlighterOpacityText is null) return;
+        int pct = (int)Math.Round(e.NewValue);
+        double opacity = Math.Clamp(pct / 100.0, 0.15, 0.85);
+        HighlighterOpacityText.Text = $"{pct}%";
+        EditorCanvas.HighlighterOpacity = opacity;
+
+        if (!_suppressStyleSync && EditorCanvas.SelectedAnnotation is FreehandAnnotation { IsHighlighter: true })
+        {
+            EditorCanvas.ApplyStyleToSelection(item =>
+            {
+                if (item is FreehandAnnotation fh) fh.HighlighterOpacity = opacity;
+            }, "Прозрачность маркера", coalesce: true);
+        }
+    }
+
     private void OnFontSizeSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (FontSizeValueText is null) return;
@@ -607,6 +711,8 @@ public partial class EditorWindow : Window
         BlurModeBoxBtn.IsChecked = false;
         BlurModeSolidBtn.IsChecked = true;
         BlurStrengthSlider.IsEnabled = false;
+        EditorCanvas.ActiveColor = _solidRedactColor;
+        HighlightActiveSwatch(_solidRedactColor);
         SetBlurMode(BlurMode.Solid);
     }
 
@@ -659,7 +765,11 @@ public partial class EditorWindow : Window
                 res.Lines,
                 res.LanguageTag,
                 _settings.OcrStripLineBreaks,
-                strip => _settings.OcrStripLineBreaks = strip,
+                strip =>
+                {
+                    _settings.OcrStripLineBreaks = strip;
+                    _onOcrStripPreferenceChanged?.Invoke(strip);
+                },
                 _onNotify)
             {
                 Owner = this
@@ -682,9 +792,10 @@ public partial class EditorWindow : Window
             {
                 if (item is BlurAnnotation b)
                 {
+                    bool switchingToSolid = mode == BlurMode.Solid && b.Mode != BlurMode.Solid;
                     b.Mode = mode;
-                    if (mode == BlurMode.Solid)
-                        b.Color = Color.FromRgb(15, 23, 42);
+                    if (switchingToSolid)
+                        b.Color = _solidRedactColor;
                 }
             }, "Режим скрытия");
         }
@@ -770,8 +881,8 @@ public partial class EditorWindow : Window
     }
 
     private void OnCopyClick(object sender, RoutedEventArgs e) => CopyImage();
-    private void OnQuickSaveClick(object sender, RoutedEventArgs e) => QuickSave();
-    private void OnSaveAsClick(object sender, RoutedEventArgs e) => SaveAs();
+    private async void OnQuickSaveClick(object sender, RoutedEventArgs e) => await QuickSaveAsync();
+    private async void OnSaveAsClick(object sender, RoutedEventArgs e) => await SaveAsAsync();
     private BitmapSource RenderExportImage() =>
         BeautifyProcessor.Apply(EditorCanvas.RenderFinalImage(), _beautifyOptions);
 
@@ -783,6 +894,7 @@ public partial class EditorWindow : Window
 
     private void CopyImage()
     {
+        if (_isSaving) return;
         BitmapSource final = RenderExportImage();
         if (ImageExportService.CopyToClipboard(final))
         {
@@ -796,13 +908,20 @@ public partial class EditorWindow : Window
         }
     }
 
-    private void QuickSave()
+    private async Task QuickSaveAsync()
     {
+        if (_isSaving) return;
+        _isSaving = true;
+        QuickSaveButton.IsEnabled = false;
+        CopyButton.IsEnabled = false;
         try
         {
             BitmapSource final = RenderExportImage();
+            if (!final.IsFrozen && final.CanFreeze) final.Freeze();
             string path = SettingsService.GetUniqueFilePath(_settings);
-            ImageExportService.SaveToFile(final, path, _settings.ImageFormat, _settings.JpegQuality);
+            SaveImageFormat format = _settings.ImageFormat;
+            int quality = _settings.JpegQuality;
+            await Task.Run(() => ImageExportService.SaveToFile(final, path, format, quality));
             if (_settings.CopyToClipboardAfterSave)
             {
                 ImageExportService.CopyToClipboard(final);
@@ -815,10 +934,17 @@ public partial class EditorWindow : Window
         {
             _onNotify("Ошибка сохранения", ex.Message, ToastKind.Warning, null);
         }
+        finally
+        {
+            _isSaving = false;
+            QuickSaveButton.IsEnabled = true;
+            CopyButton.IsEnabled = true;
+        }
     }
 
-    private void SaveAs()
+    private async Task SaveAsAsync()
     {
+        if (_isSaving) return;
         try
         {
             if (!string.IsNullOrWhiteSpace(_settings.SaveDirectory))
@@ -843,22 +969,34 @@ public partial class EditorWindow : Window
 
         if (dialog.ShowDialog(this) == true)
         {
+            _isSaving = true;
+            QuickSaveButton.IsEnabled = false;
+            CopyButton.IsEnabled = false;
             try
             {
                 BitmapSource final = RenderExportImage();
-                SaveImageFormat format = ImageExportService.DetectFormatFromPath(dialog.FileName, _settings.ImageFormat);
-                ImageExportService.SaveToFile(final, dialog.FileName, format, _settings.JpegQuality);
+                if (!final.IsFrozen && final.CanFreeze) final.Freeze();
+                string fileName = dialog.FileName;
+                SaveImageFormat format = ImageExportService.DetectFormatFromPath(fileName, _settings.ImageFormat);
+                int quality = _settings.JpegQuality;
+                await Task.Run(() => ImageExportService.SaveToFile(final, fileName, format, quality));
                 if (_settings.CopyToClipboardAfterSave)
                 {
                     ImageExportService.CopyToClipboard(final);
                 }
-                _onExported?.Invoke(final, dialog.FileName);
-                _onNotify("Сохранено", System.IO.Path.GetFileName(dialog.FileName), ToastKind.Success, dialog.FileName);
+                _onExported?.Invoke(final, fileName);
+                _onNotify("Сохранено", System.IO.Path.GetFileName(fileName), ToastKind.Success, fileName);
                 Close();
             }
             catch (Exception ex)
             {
                 _onNotify("Ошибка сохранения", ex.Message, ToastKind.Warning, null);
+            }
+            finally
+            {
+                _isSaving = false;
+                QuickSaveButton.IsEnabled = true;
+                CopyButton.IsEnabled = true;
             }
         }
     }
@@ -901,11 +1039,11 @@ public partial class EditorWindow : Window
                     return;
                 case Key.S when shift:
                     e.Handled = true;
-                    SaveAs();
+                    _ = SaveAsAsync();
                     return;
                 case Key.S:
                     e.Handled = true;
-                    QuickSave();
+                    _ = QuickSaveAsync();
                     return;
                 case Key.P:
                     e.Handled = true;
@@ -960,6 +1098,8 @@ public partial class EditorWindow : Window
                 e.Handled = true;
                 if (EditorCanvas.ActiveTool == EditorTool.Crop)
                     EditorCanvas.CancelCrop();
+                else if (EditorCanvas.HasRuler)
+                    EditorCanvas.ClearRuler();
                 else if (EditorCanvas.SelectedAnnotation is not null)
                     EditorCanvas.ClearSelection();
                 else

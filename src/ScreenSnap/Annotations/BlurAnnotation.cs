@@ -11,6 +11,7 @@ public sealed class BlurAnnotation : AnnotationItem
 {
     private BitmapSource? _cachedPatch;
     private BitmapSource? _cachedSource;
+    private SolidColorBrush? _solidBrush;
     private Int32Rect _cachedPixelRect;
     private BlurMode _cachedMode;
     private int _cachedStrength;
@@ -43,6 +44,7 @@ public sealed class BlurAnnotation : AnnotationItem
     {
         _cachedPatch = null;
         _cachedSource = null;
+        _solidBrush = null;
     }
 
     public override void Render(DrawingContext dc, BitmapSource? backgroundImage)
@@ -67,24 +69,34 @@ public sealed class BlurAnnotation : AnnotationItem
 
         var pixelRect = new Int32Rect(x, y, w, h);
 
+        if (Mode == BlurMode.Solid)
+        {
+            if (_solidBrush is null || _cachedColor != Color)
+            {
+                _solidBrush = new SolidColorBrush(Color.FromRgb(Color.R, Color.G, Color.B));
+                _solidBrush.Freeze();
+                _cachedColor = Color;
+            }
+            dc.DrawRectangle(_solidBrush, null, new Rect(pixelRect.X, pixelRect.Y, pixelRect.Width, pixelRect.Height));
+            return;
+        }
+
         if (_cachedPatch is null
             || !ReferenceEquals(_cachedSource, backgroundImage)
             || _cachedPixelRect != pixelRect
             || _cachedMode != Mode
-            || _cachedStrength != Strength
-            || (Mode == BlurMode.Solid && _cachedColor != Color))
+            || _cachedStrength != Strength)
         {
             _cachedPatch = BlurProcessor.ProcessRegion(
                 backgroundImage,
                 pixelRect,
                 Mode,
                 Strength,
-                Mode == BlurMode.Solid ? Color : null);
+                null);
             _cachedSource = backgroundImage;
             _cachedPixelRect = pixelRect;
             _cachedMode = Mode;
             _cachedStrength = Strength;
-            _cachedColor = Color;
         }
 
         if (_cachedPatch is not null)

@@ -167,10 +167,17 @@ public sealed class ScreenshotHistoryService
             return false;
         }
 
+        const int MaxDisplayNameLength = 120;
         string trimmed = (newName ?? string.Empty).Trim();
         if (string.IsNullOrWhiteSpace(trimmed))
         {
             errorMessage = "Введите непустое название.";
+            return false;
+        }
+
+        if (trimmed.Length > MaxDisplayNameLength)
+        {
+            errorMessage = $"Название не должно превышать {MaxDisplayNameLength} символов.";
             return false;
         }
 
@@ -182,7 +189,8 @@ public sealed class ScreenshotHistoryService
         }
 
         string stem = trimmed.TrimEnd('.', ' ');
-        if (string.IsNullOrWhiteSpace(stem) || ReservedDeviceNames.Contains(stem))
+        string baseSegment = stem.Split('.')[0].TrimEnd(' ');
+        if (string.IsNullOrWhiteSpace(stem) || string.IsNullOrWhiteSpace(baseSegment) || ReservedDeviceNames.Contains(baseSegment))
         {
             errorMessage = "Это имя зарезервировано системой Windows.";
             return false;
@@ -209,6 +217,12 @@ public sealed class ScreenshotHistoryService
                     : stem + ext;
                 string newPath = Path.Combine(dir, newFileName);
 
+                if (newPath.Length > 240)
+                {
+                    errorMessage = "Полный путь к файлу слишком длинный (максимум 240 символов).";
+                    return false;
+                }
+
                 if (!string.Equals(oldPath, newPath, StringComparison.OrdinalIgnoreCase))
                 {
                     if (File.Exists(newPath))
@@ -229,16 +243,23 @@ public sealed class ScreenshotHistoryService
                 }
                 else if (!string.Equals(oldPath, newPath, StringComparison.Ordinal))
                 {
+                    string tempPath = oldPath + "." + Guid.NewGuid().ToString("N")[..8] + ".renaming.tmp";
+                    bool movedToTemp = false;
                     try
                     {
-                        string tempPath = oldPath + ".renaming.tmp";
                         File.Move(oldPath, tempPath);
+                        movedToTemp = true;
                         File.Move(tempPath, newPath);
                         target.SavedFilePath = newPath;
                     }
-                    catch
+                    catch (Exception ex)
                     {
-                        // Ignore case-only rename failure safely
+                        if (movedToTemp && File.Exists(tempPath) && !File.Exists(oldPath))
+                        {
+                            try { File.Move(tempPath, oldPath); } catch { }
+                        }
+                        errorMessage = "Не удалось переименовать файл: " + ex.Message;
+                        return false;
                     }
                 }
             }

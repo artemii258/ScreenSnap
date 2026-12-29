@@ -146,6 +146,10 @@ public static class NativeConstants
     // MonitorFromPoint
     public const uint MONITOR_DEFAULTTONEAREST = 2;
 
+    // Display affinity & virtual keys
+    public const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
+    public const int VK_ESCAPE = 0x1B;
+
     // SendInput
     public const uint INPUT_MOUSE = 0;
     public const uint MOUSEEVENTF_WHEEL = 0x0800;

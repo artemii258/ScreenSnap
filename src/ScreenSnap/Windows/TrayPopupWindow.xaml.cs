@@ -187,8 +187,8 @@ public partial class TrayPopupWindow : Window
             ThemeToggleIcon.Data = geo;
         }
         ThemeToggleButton.ToolTip = isDark
-            ? "Переключить на светлую тему (Latte)"
-            : "Переключить на тёмную тему (Mocha)";
+            ? "Переключить на светлую тему"
+            : "Переключить на тёмную тему";
     }
 
     private void ApplyUpdateBanner()

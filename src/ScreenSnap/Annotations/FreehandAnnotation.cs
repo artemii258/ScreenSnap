@@ -12,6 +12,8 @@ public sealed class FreehandAnnotation : AnnotationItem
 {
     public List<Point> Points { get; set; } = new();
     public bool IsHighlighter { get; set; }
+    public double HighlighterOpacity { get; set; } = 0.40;
+    public bool IsStraightLine { get; set; }
 
     public double EffectiveStrokeThickness => IsHighlighter
         ? Math.Max(14.0, StrokeThickness * 4.0)
@@ -107,8 +109,12 @@ public sealed class FreehandAnnotation : AnnotationItem
     {
         if (Points.Count == 0) return;
 
+        byte alpha = IsHighlighter
+            ? (byte)Math.Round(Math.Clamp(HighlighterOpacity, 0.15, 0.85) * 255.0)
+            : (byte)255;
+
         Color drawColor = IsHighlighter
-            ? Color.FromArgb(110, Color.R, Color.G, Color.B)
+            ? Color.FromArgb(alpha, Color.R, Color.G, Color.B)
             : Color;
 
         var brush = new SolidColorBrush(drawColor);
@@ -122,11 +128,16 @@ public sealed class FreehandAnnotation : AnnotationItem
             return;
         }
 
+        PenLineCap cap = IsHighlighter && IsStraightLine ? PenLineCap.Flat : PenLineCap.Round;
         var geometry = new StreamGeometry();
         using (StreamGeometryContext ctx = geometry.Open())
         {
             ctx.BeginFigure(Points[0], isFilled: false, isClosed: false);
-            if (Points.Count == 2)
+            if (IsHighlighter && IsStraightLine)
+            {
+                ctx.LineTo(Points[^1], isStroked: true, isSmoothJoin: false);
+            }
+            else if (Points.Count == 2)
             {
                 ctx.LineTo(Points[1], isStroked: true, isSmoothJoin: true);
             }
@@ -146,8 +157,8 @@ public sealed class FreehandAnnotation : AnnotationItem
 
         var pen = new Pen(brush, thickness)
         {
-            StartLineCap = PenLineCap.Round,
-            EndLineCap = PenLineCap.Round,
+            StartLineCap = cap,
+            EndLineCap = cap,
             LineJoin = PenLineJoin.Round
         };
         pen.Freeze();
@@ -160,6 +171,8 @@ public sealed class FreehandAnnotation : AnnotationItem
         Color = Color,
         StrokeThickness = StrokeThickness,
         IsHighlighter = IsHighlighter,
+        HighlighterOpacity = HighlighterOpacity,
+        IsStraightLine = IsStraightLine,
         Points = Points.ToList()
     };
 
@@ -169,6 +182,8 @@ public sealed class FreehandAnnotation : AnnotationItem
         Color = src.Color;
         StrokeThickness = src.StrokeThickness;
         IsHighlighter = src.IsHighlighter;
+        HighlighterOpacity = src.HighlighterOpacity;
+        IsStraightLine = src.IsStraightLine;
         Points = src.Points.ToList();
     }
 }

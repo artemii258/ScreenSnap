@@ -1,5 +1,6 @@
 using System;
 using System.Windows;
+using System.Windows.Interop;
 using ScreenSnap.Native;
 
 namespace ScreenSnap.Windows;
@@ -15,7 +16,16 @@ public partial class ScrollingCaptureControlWindow : Window
     public ScrollingCaptureControlWindow()
     {
         InitializeComponent();
+        SourceInitialized += (_, _) => NativeMethods.ExcludeFromCapture(this);
         Loaded += OnLoaded;
+    }
+
+    public bool ContainsPhysicalPoint(POINT pt)
+    {
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
+        return hwnd != IntPtr.Zero
+               && NativeMethods.GetWindowRect(hwnd, out RECT rect)
+               && rect.Contains(pt.X, pt.Y);
     }
 
     public void UpdateProgress(int frames, int totalHeight)
@@ -26,7 +36,17 @@ public partial class ScrollingCaptureControlWindow : Window
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         if (!AutoPosition) return;
-        NativeMethods.GetMonitorWorkAreaAndDpiAtCursor(out _, out RECT work, out double sx, out double sy);
+        RECT work;
+        double sx;
+        double sy;
+        if (!TargetRegion.IsEmpty)
+        {
+            NativeMethods.GetMonitorWorkAreaAndDpiForRect(TargetRegion, out work, out sx, out sy);
+        }
+        else
+        {
+            NativeMethods.GetMonitorWorkAreaAndDpiAtCursor(out _, out work, out sx, out sy);
+        }
         if (sx <= 0) sx = 1.0;
         if (sy <= 0) sy = 1.0;
 

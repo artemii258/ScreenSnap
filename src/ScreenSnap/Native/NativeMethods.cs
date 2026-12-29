@@ -98,6 +98,32 @@ public static class NativeMethods
     }
 
     [DllImport("user32.dll")]
+    public static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
+
+    /// <summary>
+    /// Excludes a WPF window from screen capture (BitBlt/DWM capture) on Windows 10 2004+.
+    /// </summary>
+    public static void ExcludeFromCapture(Window window)
+    {
+        try
+        {
+            IntPtr hwnd = new WindowInteropHelper(window).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                SetWindowDisplayAffinity(hwnd, NativeConstants.WDA_EXCLUDEFROMCAPTURE);
+            }
+        }
+        catch
+        {
+            // Safe fallback on older OS builds
+        }
+    }
+
+    [DllImport("user32.dll")]
     public static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
 
     [DllImport("user32.dll")]
@@ -145,6 +171,41 @@ public static class NativeMethods
         }
 
         IntPtr hMon = MonitorFromPoint(cursor, NativeConstants.MONITOR_DEFAULTTONEAREST);
+        var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        if (hMon != IntPtr.Zero && GetMonitorInfo(hMon, ref mi))
+        {
+            workArea = mi.rcWork;
+            try
+            {
+                if (GetDpiForMonitor(hMon, dpiType: 0 /* MDT_EFFECTIVE_DPI */, out uint dpiX, out uint dpiY) == 0 && dpiX > 0 && dpiY > 0)
+                {
+                    scaleX = dpiX / 96.0;
+                    scaleY = dpiY / 96.0;
+                }
+            }
+            catch
+            {
+                // Safe fallback on systems without shcore.dll
+            }
+            return true;
+        }
+
+        workArea = GetVirtualScreenRect();
+        return false;
+    }
+
+    /// <summary>
+    /// Returns the monitor work area and effective DPI scale covering the specified physical rect.
+    /// </summary>
+    public static bool GetMonitorWorkAreaAndDpiForRect(
+        RECT physicalRect,
+        out RECT workArea,
+        out double scaleX,
+        out double scaleY)
+    {
+        scaleX = 1.0;
+        scaleY = 1.0;
+        IntPtr hMon = MonitorFromRect(ref physicalRect, NativeConstants.MONITOR_DEFAULTTONEAREST);
         var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
         if (hMon != IntPtr.Zero && GetMonitorInfo(hMon, ref mi))
         {

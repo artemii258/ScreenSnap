@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
+using ScreenSnap.Native;
 
 namespace ScreenSnap.Windows;
 
@@ -32,9 +33,17 @@ public partial class CountdownWindow : Window
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         if (!AutoPosition) return;
-        Rect work = SystemParameters.WorkArea;
-        Left = work.Right - ActualWidth - 10;
-        Top = work.Bottom - ActualHeight - 10;
+        double w = ActualWidth > 0 ? ActualWidth : Width;
+        double h = ActualHeight > 0 ? ActualHeight : 140;
+        if (NativeMethods.GetMonitorWorkAreaAndDpiAtCursor(out _, out RECT work, out double sx, out double sy) && sx > 0 && sy > 0)
+        {
+            Left = work.Right / sx - w - 10;
+            Top = work.Bottom / sy - h - 10;
+            return;
+        }
+        Rect fallback = SystemParameters.WorkArea;
+        Left = fallback.Right - w - 10;
+        Top = fallback.Bottom - h - 10;
     }
 
     public async Task<bool> RunCountdownAsync(int seconds, CancellationToken externalCt = default)
@@ -48,12 +57,25 @@ public partial class CountdownWindow : Window
         SecondsText.Text = total.ToString();
         Show();
 
+        // Ignore an Escape key that was already held down before the countdown opened
+        bool wasEscDown = (NativeMethods.GetAsyncKeyState(NativeConstants.VK_ESCAPE) & 0x8000) != 0;
+
         try
         {
             for (int remaining = total; remaining >= 1; remaining--)
             {
                 SecondsText.Text = remaining.ToString();
-                await Task.Delay(1000, ct);
+                for (int step = 0; step < 20; step++)
+                {
+                    await Task.Delay(50, ct);
+                    bool escDown = (NativeMethods.GetAsyncKeyState(NativeConstants.VK_ESCAPE) & 0x8000) != 0;
+                    if (escDown && !wasEscDown)
+                    {
+                        Cancel();
+                        return false;
+                    }
+                    wasEscDown = escDown;
+                }
             }
 
             if (_cancelled || ct.IsCancellationRequested)

@@ -44,7 +44,7 @@
                     <RadioButton x:Name="ToolPenBtn" Style="{StaticResource ToolToggleButton}" GroupName="Tools" Tag="Pen" Click="OnToolButtonClick" ToolTip="Карандаш (P)">
                         <Path Data="{StaticResource IconPen}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.7" Width="17" Height="17" Stretch="Uniform" />
                     </RadioButton>
-                    <RadioButton x:Name="ToolHighlighterBtn" Style="{StaticResource ToolToggleButton}" GroupName="Tools" Tag="Highlighter" Click="OnToolButtonClick" ToolTip="Маркер (H)">
+                    <RadioButton x:Name="ToolHighlighterBtn" Style="{StaticResource ToolToggleButton}" GroupName="Tools" Tag="Highlighter" Click="OnToolButtonClick" ToolTip="Маркер (H) · Shift — ровная строка">
                         <Path Data="{StaticResource IconHighlighter}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.8" Width="17" Height="17" Stretch="Uniform" />
                     </RadioButton>
                     <RadioButton x:Name="ToolTextBtn" Style="{StaticResource ToolToggleButton}" GroupName="Tools" Tag="Text" Click="OnToolButtonClick" ToolTip="Текст (T)">
@@ -154,6 +154,32 @@
                                   Content="Заливка"
                                   Style="{StaticResource DarkToggleButton}"
                                   Click="OnShapeFillToggleClick" />
+                </StackPanel>
+
+                <!-- Highlighter Options -->
+                <StackPanel x:Name="HighlighterOptionsPanel" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+                    <Border Style="{StaticResource ToolbarSeparator}" Margin="10,0" />
+                    <ToggleButton x:Name="HighlighterStraightToggle"
+                                  Content="Ровная строка"
+                                  Style="{StaticResource DarkToggleButton}"
+                                  Click="OnHighlighterStraightToggleClick" />
+                    <TextBlock Text="Прозрачность:" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="10,0,6,0" />
+                    <Slider x:Name="HighlighterOpacitySlider"
+                            Style="{StaticResource DarkSlider}"
+                            Width="78"
+                            Minimum="15"
+                            Maximum="75"
+                            IsSnapToTickEnabled="True"
+                            TickFrequency="5"
+                            Value="40"
+                            ValueChanged="OnHighlighterOpacityChanged" />
+                    <TextBlock x:Name="HighlighterOpacityText"
+                               Text="40%"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               VerticalAlignment="Center"
+                               Width="32"
+                               Margin="5,0,0,0" />
                 </StackPanel>
 
                 <!-- Text Options -->

@@ -30,6 +30,7 @@ public sealed class TrayIconService : IDisposable
     private readonly ToolStripMenuItem _checkUpdatesItem;
     private readonly Icon _trayIcon;
     private Icon? _badgedIcon;
+    private bool _hasUpdateBadge;
     private readonly Font _defaultFont;
     private readonly Font _boldFont;
     private bool _disposed;
@@ -175,6 +176,17 @@ public sealed class TrayIconService : IDisposable
         {
             item.Checked = theme == selectedSetting;
         }
+
+        if (_badgedIcon is not null)
+        {
+            Icon? old = _badgedIcon;
+            _badgedIcon = CreateBadgedIcon(_trayIcon);
+            if (_hasUpdateBadge)
+            {
+                _notifyIcon.Icon = _badgedIcon;
+            }
+            old.Dispose();
+        }
     }
 
     public void UpdateShortcutLabels(AppSettings settings)
@@ -206,6 +218,7 @@ public sealed class TrayIconService : IDisposable
 
         if (version is null)
         {
+            _hasUpdateBadge = false;
             _notifyIcon.Icon = _trayIcon;
             _notifyIcon.Text = "ScreenSnap — ЛКМ открыть панель";
             _checkUpdatesItem.Text = "Проверить обновления";
@@ -213,6 +226,7 @@ public sealed class TrayIconService : IDisposable
             return;
         }
 
+        _hasUpdateBadge = true;
         _badgedIcon ??= CreateBadgedIcon(_trayIcon);
         _notifyIcon.Icon = _badgedIcon;
 
@@ -232,8 +246,10 @@ public sealed class TrayIconService : IDisposable
             g.Clear(Color.Transparent);
             g.DrawIcon(baseIcon, new Rectangle(0, 0, 32, 32));
 
-            using var outlineBrush = new SolidBrush(Color.FromArgb(24, 24, 37));
-            using var dotBrush = new SolidBrush(Color.FromArgb(137, 180, 250));
+            using var outlineBrush = new SolidBrush(ToDrawingColor(ThemeService.GetColor("BgSurfaceColor",
+                ThemeService.IsDark ? System.Windows.Media.Color.FromRgb(24, 24, 37) : System.Windows.Media.Color.FromRgb(239, 241, 245))));
+            using var dotBrush = new SolidBrush(ToDrawingColor(ThemeService.GetColor("AccentColor",
+                ThemeService.IsDark ? System.Windows.Media.Color.FromRgb(137, 180, 250) : System.Windows.Media.Color.FromRgb(30, 102, 245))));
             g.FillEllipse(outlineBrush, 19f, 0f, 13f, 13f);
             g.FillEllipse(dotBrush, 21f, 2f, 9f, 9f);
         }

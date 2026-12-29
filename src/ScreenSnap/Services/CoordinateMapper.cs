@@ -111,4 +111,10 @@ public static class CoordinateMapper
         double bottom = Math.Clamp(rect.Bottom, 0, maxHeight);
         return new Rect(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
     }
+
+    public static RECT ClampRegionToBounds(RECT region, RECT bounds)
+    {
+        RECT clipped = region.Intersect(bounds);
+        return clipped.Width >= 1 && clipped.Height >= 1 ? clipped : default;
+    }
 }

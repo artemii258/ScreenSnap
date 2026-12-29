@@ -312,10 +312,12 @@ public partial class App : Application
                     {
                         ShowNotification("Окно не найдено", "Нет активного окна для захвата.", ToastKind.Warning, null);
                         _isCapturing = false;
+                        OnPossiblyReturnedToIdle();
                         return;
                     }
                     _isCapturing = false;
                     RouteCapturedImage(img, _settings.AfterInstantCapture);
+                    OnPossiblyReturnedToIdle();
                     break;
                 }
 
@@ -326,6 +328,7 @@ public partial class App : Application
                         : _captureService.CaptureCurrentMonitor();
                     _isCapturing = false;
                     RouteCapturedImage(screen.Image, _settings.AfterInstantCapture);
+                    OnPossiblyReturnedToIdle();
                     break;
                 }
             }
@@ -372,9 +375,18 @@ public partial class App : Application
                 _settings.LastRegionY,
                 _settings.LastRegionX + _settings.LastRegionWidth,
                 _settings.LastRegionY + _settings.LastRegionHeight);
-            BitmapSource img = _captureService.CaptureRegion(bounds);
+            RECT clamped = CoordinateMapper.ClampRegionToBounds(bounds, NativeMethods.GetVirtualScreenRect());
+            if (clamped.IsEmpty || clamped.Width < 4 || clamped.Height < 4)
+            {
+                _isCapturing = false;
+                OnPossiblyReturnedToIdle();
+                ShowNotification("Область вне экрана", "Конфигурация мониторов изменилась — выделите область заново.", ToastKind.Warning, null);
+                return;
+            }
+            BitmapSource img = _captureService.CaptureRegion(clamped);
             _isCapturing = false;
             RouteCapturedImage(img, _settings.AfterRegionCapture);
+            OnPossiblyReturnedToIdle();
         }
         catch (Exception ex)
         {
@@ -396,10 +408,12 @@ public partial class App : Application
         CapturedScreen screen = _captureService.CaptureVirtualScreen();
 
         var overlay = new CaptureOverlayWindow(screen, windows, mode, _settings);
+        bool scrollingStarted = false;
         overlay.Completed += (_, result) =>
         {
             if (mode == CaptureMode.Scrolling && result.Action != OverlayAction.Cancel && !result.PhysicalBounds.IsEmpty)
             {
+                scrollingStarted = true;
                 _ = RunScrollingCaptureAsync(result.PhysicalBounds);
                 return;
             }
@@ -420,7 +434,7 @@ public partial class App : Application
         };
         overlay.Closed += (_, _) =>
         {
-            if (mode != CaptureMode.Scrolling)
+            if (!scrollingStarted)
             {
                 _isCapturing = false;
                 OnPossiblyReturnedToIdle();
@@ -435,21 +449,40 @@ public partial class App : Application
         var cts = new CancellationTokenSource();
         var control = new ScrollingCaptureControlWindow { TargetRegion = physicalRegion };
         bool cancelled = false;
-        control.DoneRequested += (_, _) => { try { cts.Cancel(); } catch { } };
+        bool doneRequested = false;
+        int framesCaptured = 1;
+        control.DoneRequested += (_, _) => { doneRequested = true; try { cts.Cancel(); } catch { } };
         control.CancelRequested += (_, _) => { cancelled = true; try { cts.Cancel(); } catch { } };
         control.Show();
 
         try
         {
             await Task.Delay(140);
-            var progress = new Progress<(int Frames, int TotalHeight)>(p => control.UpdateProgress(p.Frames, p.TotalHeight));
-            BitmapSource stitched = await ScrollingCaptureService.RunAsync(_captureService, physicalRegion, progress, cts.Token);
+            var progress = new Progress<(int Frames, int TotalHeight)>(p =>
+            {
+                framesCaptured = Math.Max(framesCaptured, p.Frames);
+                control.UpdateProgress(p.Frames, p.TotalHeight);
+            });
+            BitmapSource stitched = await ScrollingCaptureService.RunAsync(
+                _captureService,
+                physicalRegion,
+                progress,
+                cts.Token,
+                isCursorOverControl: pt => control.ContainsPhysicalPoint(pt));
             control.Close();
             _isCapturing = false;
 
             if (!cancelled && !_isShuttingDown)
             {
                 OpenEditor(stitched);
+                if (!doneRequested && framesCaptured <= 1 && stitched.PixelHeight <= physicalRegion.Height)
+                {
+                    ShowNotification(
+                        "Прокрутка остановлена на 1 кадре",
+                        "Страница уже внизу либо окно запущено от имени администратора (ограничение Windows UIPI).",
+                        ToastKind.Info,
+                        null);
+                }
             }
         }
         catch (Exception ex)
@@ -519,7 +552,12 @@ public partial class App : Application
             _settings,
             onPinRequested: img => OpenPinWindow(img, null, recordHistory: true),
             onNotify: ShowNotification,
-            onExported: (img, savedPath) => _historyService.RecordIfEnabled(img, _settings, savedPath));
+            onExported: (img, savedPath) => _historyService.RecordIfEnabled(img, _settings, savedPath),
+            onOcrStripPreferenceChanged: strip =>
+            {
+                _settings.OcrStripLineBreaks = strip;
+                _settingsService.Save(_settings);
+            });
         _openEditorCount++;
         editor.Closed += (_, _) =>
         {

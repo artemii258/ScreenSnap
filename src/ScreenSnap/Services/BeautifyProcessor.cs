@@ -1,7 +1,6 @@
 using System;
 using System.Windows;
 using System.Windows.Media;
-using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using ScreenSnap.Models;
 
@@ -46,21 +45,6 @@ public static class BeautifyProcessor
             // 2. Soft drop shadow layered behind rounded frame
             if (shadowOpacity > 0.01 && pad > 0)
             {
-                var shadowHost = new DrawingVisual();
-                using (DrawingContext sdc = shadowHost.RenderOpen())
-                {
-                    sdc.DrawRoundedRectangle(Brushes.Black, null, imgRect, radius, radius);
-                }
-                shadowHost.Effect = new DropShadowEffect
-                {
-                    BlurRadius = Math.Clamp(pad * 0.9, 10, 44),
-                    ShadowDepth = Math.Clamp(pad * 0.25, 4, 14),
-                    Direction = 270,
-                    Opacity = shadowOpacity,
-                    Color = Color.FromRgb(10, 12, 20)
-                };
-                // Draw shadow via VisualBrush workaround isn't supported with Effect inside RenderOpen; use layered rounded rects
-                shadowHost.Effect = null;
                 int layers = 6;
                 for (int i = layers; i >= 1; i--)
                 {

@@ -128,13 +128,14 @@ public sealed partial class SettingsService
 
         string stem = hasMatchingExt ? Path.GetFileNameWithoutExtension(sanitized) : sanitized;
         stem = stem.TrimEnd('.', ' ');
-        if (string.IsNullOrWhiteSpace(stem))
+        string baseSegment = stem.Split('.')[0].TrimEnd(' ');
+        if (string.IsNullOrWhiteSpace(stem) || string.IsNullOrWhiteSpace(baseSegment))
         {
             sanitized = $"Screenshot_{timestamp.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture)}{ext}";
         }
         else
         {
-            if (ReservedDeviceNames.Contains(stem))
+            if (ReservedDeviceNames.Contains(baseSegment))
             {
                 sanitized = "_" + sanitized;
             }

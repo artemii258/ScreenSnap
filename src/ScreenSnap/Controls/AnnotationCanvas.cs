@@ -38,6 +38,7 @@ public sealed class AnnotationCanvas : Canvas
     private bool _isDrawingNewCrop;
     private bool _isMeasuringRuler;
     private bool _hasRuler;
+    private bool _highlighterBaseStraightLine;
     private Point _rulerStart;
     private Point _rulerEnd;
     private Rect _cropRect = Rect.Empty;
@@ -117,6 +118,7 @@ public sealed class AnnotationCanvas : Canvas
     public IReadOnlyList<AnnotationItem> Annotations => _annotations;
     public bool IsEditingText => _inlineTextBox is not null;
     public bool IsCropping => _activeTool == EditorTool.Crop;
+    public bool HasRuler => _hasRuler;
     public Rect CropRect => _cropRect;
 
     public Color ActiveColor { get; set; } = Color.FromRgb(239, 68, 68);
@@ -126,6 +128,8 @@ public sealed class AnnotationCanvas : Canvas
     public bool TextHasBackground { get; set; } = true;
     public BlurMode ActiveBlurMode { get; set; } = BlurMode.Pixelate;
     public int BlurStrength { get; set; } = 12;
+    public double HighlighterOpacity { get; set; } = 0.40;
+    public bool HighlighterStraightLine { get; set; } = false;
 
     private int _nextStepNumber = 1;
     public int NextStepNumber
@@ -586,6 +590,7 @@ public sealed class AnnotationCanvas : Canvas
         }
 
         // Start drawing a new shape / freehand / blur
+        _highlighterBaseStraightLine = HighlighterStraightLine;
         _activeDrawing = CreateAnnotationForTool(_activeTool, pos);
         if (_activeDrawing is not null)
         {
@@ -826,20 +831,22 @@ public sealed class AnnotationCanvas : Canvas
         {
             Points = new List<Point> { start },
             IsHighlighter = true,
+            HighlighterOpacity = HighlighterOpacity,
+            IsStraightLine = HighlighterStraightLine,
             Color = ActiveColor,
             StrokeThickness = StrokeThickness
         },
         EditorTool.Blur => new BlurAnnotation
         {
             Bounds = new Rect(start, start),
-            Color = ActiveBlurMode == BlurMode.Solid ? Color.FromRgb(15, 23, 42) : ActiveColor,
+            Color = ActiveColor,
             Mode = ActiveBlurMode,
             Strength = BlurStrength
         },
         _ => null
     };
 
-    private static void UpdateActiveDrawing(AnnotationItem item, Point start, Point current, bool shift)
+    private void UpdateActiveDrawing(AnnotationItem item, Point start, Point current, bool shift)
     {
         switch (item)
         {
@@ -860,7 +867,26 @@ public sealed class AnnotationCanvas : Canvas
                 break;
 
             case FreehandAnnotation freehand:
-                freehand.AddPoint(current);
+                if (freehand.IsHighlighter)
+                {
+                    bool straight = _highlighterBaseStraightLine || shift;
+                    freehand.IsStraightLine = straight;
+                    if (straight)
+                    {
+                        Point end = shift ? AnnotationItem.SnapTo45Degrees(start, current) : current;
+                        freehand.Points.Clear();
+                        freehand.Points.Add(start);
+                        freehand.Points.Add(end);
+                    }
+                    else
+                    {
+                        freehand.AddPoint(current);
+                    }
+                }
+                else
+                {
+                    freehand.AddPoint(current);
+                }
                 break;
         }
     }

@@ -27,39 +27,36 @@ public static class WebPEncoder
 
     private readonly struct Token
     {
-        public readonly bool IsCopy;
-        public readonly int G;      // Green literal or 256 + lenCode
-        public readonly int R;      // Red literal
-        public readonly int B;      // Blue literal
-        public readonly int A;      // Alpha literal
-        public readonly int LenExtraBits;
-        public readonly int LenExtraVal;
-        public readonly int DistCode;
-        public readonly int DistExtraBits;
-        public readonly int DistExtraVal;
+        private const ulong CopyFlag = 1UL << 63;
+        private readonly ulong _data;
 
-        private Token(bool isCopy, int g, int r, int b, int a, int lenEB, int lenEV, int distCode, int distEB, int distEV)
-        {
-            IsCopy = isCopy;
-            G = g;
-            R = r;
-            B = b;
-            A = a;
-            LenExtraBits = lenEB;
-            LenExtraVal = lenEV;
-            DistCode = distCode;
-            DistExtraBits = distEB;
-            DistExtraVal = distEV;
-        }
+        public bool IsCopy => (_data & CopyFlag) != 0;
+        public int G => (int)((_data >> 8) & 0xFFUL);
+        public int R => (int)((_data >> 16) & 0xFFUL);
+        public int B => (int)(_data & 0xFFUL);
+        public int A => (int)((_data >> 24) & 0xFFUL);
+        public int Length => (int)(_data & 0xFFFFUL);
+        public int PlaneCode => (int)((_data >> 16) & 0x1FFFFFUL);
 
-        public static Token Literal(byte r, byte g, byte b, byte a) => new(false, g, r, b, a, 0, 0, 0, 0, 0);
+        private Token(ulong data) => _data = data;
 
-        public static Token Copy(int length, int distance)
-        {
-            EncodePrefix(length, out int lenCode, out int lenEB, out int lenEV);
-            EncodePrefix(distance + 120, out int distCode, out int distEB, out int distEV);
-            return new(true, 256 + lenCode, 0, 0, 0, lenEB, lenEV, distCode, distEB, distEV);
-        }
+        public static Token Literal(byte r, byte g, byte b, byte a) =>
+            new(((ulong)a << 24) | ((ulong)r << 16) | ((ulong)g << 8) | b);
+
+        public static Token Copy(int length, int planeCode) =>
+            new(CopyFlag | ((ulong)planeCode << 16) | (uint)length);
+    }
+
+    private static int DistanceToPlaneCode(int distance, int width)
+    {
+        // RFC 9649 §4.2.2 2D spatial distance map (first 6 high-frequency offsets)
+        if (distance == width) return 1;                    // (0, 1)
+        if (distance == 1) return 2;                        // (1, 0)
+        if (distance == width + 1) return 3;                // (1, 1)
+        if (width > 1 && distance == width - 1) return 4;   // (-1, 1)
+        if (distance == width * 2) return 5;                // (0, 2)
+        if (distance == 2) return 6;                        // (2, 0)
+        return distance + 120;
     }
 
     private sealed class LsbBitWriter
@@ -302,13 +299,16 @@ public static class WebPEncoder
 
         foreach (Token tok in tokens)
         {
-            gFreq[tok.G]++;
             if (tok.IsCopy)
             {
-                dFreq[tok.DistCode]++;
+                EncodePrefix(tok.Length, out int lenCode, out _, out _);
+                EncodePrefix(tok.PlaneCode, out int distCode, out _, out _);
+                gFreq[256 + lenCode]++;
+                dFreq[distCode]++;
             }
             else
             {
+                gFreq[tok.G]++;
                 rFreq[tok.R]++;
                 bFreq[tok.B]++;
                 aFreq[tok.A]++;
@@ -345,17 +345,20 @@ public static class WebPEncoder
 
         foreach (Token tok in tokens)
         {
-            gCode.WriteSymbol(bw, tok.G);
             if (tok.IsCopy)
             {
-                if (tok.LenExtraBits > 0)
-                    bw.WriteBits((uint)tok.LenExtraVal, tok.LenExtraBits);
-                dCode.WriteSymbol(bw, tok.DistCode);
-                if (tok.DistExtraBits > 0)
-                    bw.WriteBits((uint)tok.DistExtraVal, tok.DistExtraBits);
+                EncodePrefix(tok.Length, out int lenCode, out int lenEB, out int lenEV);
+                EncodePrefix(tok.PlaneCode, out int distCode, out int distEB, out int distEV);
+                gCode.WriteSymbol(bw, 256 + lenCode);
+                if (lenEB > 0)
+                    bw.WriteBits((uint)lenEV, lenEB);
+                dCode.WriteSymbol(bw, distCode);
+                if (distEB > 0)
+                    bw.WriteBits((uint)distEV, distEB);
             }
             else
             {
+                gCode.WriteSymbol(bw, tok.G);
                 rCode.WriteSymbol(bw, tok.R);
                 bCode.WriteSymbol(bw, tok.B);
                 aCode.WriteSymbol(bw, tok.A);
@@ -437,7 +440,7 @@ public static class WebPEncoder
 
             if (bestLen >= MinMatchLength)
             {
-                tokens.Add(Token.Copy(bestLen, bestDist));
+                tokens.Add(Token.Copy(bestLen, DistanceToPlaneCode(bestDist, width)));
                 int end = i + bestLen;
                 // Update hash for a few skipped positions to preserve match density
                 for (int k = i + 1; k < end && k + 1 < count; k += 4)

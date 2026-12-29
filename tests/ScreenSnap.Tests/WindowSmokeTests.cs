@@ -532,6 +532,18 @@ public sealed class WindowSmokeTests
                 var quickSaveBtn = (System.Windows.Controls.Button)editor.FindName("QuickSaveButton")!;
                 quickSaveBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
 
+                var deadline = DateTime.UtcNow.AddSeconds(5);
+                while (!wasClosed && DateTime.UtcNow < deadline)
+                {
+                    var frame = new System.Windows.Threading.DispatcherFrame();
+                    System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(
+                        System.Windows.Threading.DispatcherPriority.Background,
+                        new Action(() => frame.Continue = false));
+                    System.Windows.Threading.Dispatcher.PushFrame(frame);
+                    if (!wasClosed)
+                        System.Threading.Thread.Sleep(10);
+                }
+
                 Assert.Equal(1, exportedCalls);
                 Assert.True(wasClosed);
 

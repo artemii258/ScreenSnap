@@ -25,7 +25,7 @@
     <Color x:Key="SuccessForegroundColor">#FFFFFF</Color>
 
     <Color x:Key="WarningColor">#EA9D34</Color>
-    <Color x:Key="DangerColor">#B4637A</Color>
+    <Color x:Key="DangerColor">#C43E54</Color>
 
     <Color x:Key="TextPrimaryColor">#575279</Color>
     <Color x:Key="TextSecondaryColor">#797593</Color>
