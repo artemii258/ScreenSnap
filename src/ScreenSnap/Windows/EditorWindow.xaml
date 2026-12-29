@@ -4,10 +4,10 @@
         xmlns:controls="clr-namespace:ScreenSnap.Controls"
         Title="ScreenSnap — Редактор"
         Icon="pack://application:,,,/ScreenSnap;component/Assets/app.ico"
-        MinWidth="860"
-        MinHeight="460"
-        Width="1040"
-        Height="680"
+        MinWidth="940"
+        MinHeight="480"
+        Width="1080"
+        Height="700"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource BgBaseBrush}">
     <Grid>
@@ -59,9 +59,32 @@
                     <RadioButton x:Name="ToolCropBtn" Style="{StaticResource ToolToggleButton}" GroupName="Tools" Tag="Crop" Click="OnToolButtonClick" ToolTip="Обрезка (C)">
                         <Path Data="{StaticResource IconCrop}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.9" Width="17" Height="17" Stretch="Uniform" />
                     </RadioButton>
+                    <Border Style="{StaticResource ToolbarSeparator}" Margin="6,2" />
+                    <RadioButton x:Name="ToolColorPickerBtn" Style="{StaticResource ToolToggleButton}" GroupName="Tools" Tag="ColorPicker" Click="OnToolButtonClick" ToolTip="Пипетка цвета (I) · ЛКМ HEX, Shift+ЛКМ RGB">
+                        <Path Data="{StaticResource IconEyedropper}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.7" Width="17" Height="17" Stretch="Uniform" />
+                    </RadioButton>
+                    <RadioButton x:Name="ToolRulerBtn" Style="{StaticResource ToolToggleButton}" GroupName="Tools" Tag="Ruler" Click="OnToolButtonClick" ToolTip="Линейка (M) · Shift — 45°">
+                        <Path Data="{StaticResource IconRuler}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.7" Width="17" Height="17" Stretch="Uniform" />
+                    </RadioButton>
+                    <ToggleButton x:Name="BeautifyToggleBtn" Style="{StaticResource DarkToggleButton}" Margin="6,0,0,0" Padding="8,4" Click="OnBeautifyToggleClick" ToolTip="Красивый фон, скругления и тень">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="{StaticResource IconBeautify}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="1.7" Width="14" Height="14" Stretch="Uniform" Margin="0,0,5,0" />
+                            <TextBlock Text="Фон" FontSize="11.5" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </ToggleButton>
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                    <Button x:Name="BringFrontButton" Style="{StaticResource IconButton}" IsEnabled="False" Click="OnBringFrontClick" ToolTip="На передний план (Ctrl+])">
+                        <TextBlock Text="▲" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" />
+                    </Button>
+                    <Button x:Name="SendBackButton" Style="{StaticResource IconButton}" IsEnabled="False" Click="OnSendBackClick" ToolTip="На задний план (Ctrl+[)">
+                        <TextBlock Text="▼" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" />
+                    </Button>
+                    <Button x:Name="DuplicateButton" Style="{StaticResource IconButton}" IsEnabled="False" Click="OnDuplicateClick" ToolTip="Дублировать (Ctrl+D)">
+                        <Path Data="{StaticResource IconCopy}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.7" Width="14" Height="14" Stretch="Uniform" />
+                    </Button>
+                    <Border Style="{StaticResource ToolbarSeparator}" />
                     <Button x:Name="UndoButton" Style="{StaticResource IconButton}" IsEnabled="False" Click="OnUndoClick" ToolTip="Отменить (Ctrl+Z)">
                         <Path Data="{StaticResource IconUndo}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.9" Width="16" Height="16" Stretch="Uniform" />
                     </Button>
@@ -165,6 +188,7 @@
                     <Border Style="{StaticResource ToolbarSeparator}" Margin="10,0" />
                     <ToggleButton x:Name="BlurModePixelateBtn" Content="Мозаика" Style="{StaticResource DarkToggleButton}" IsChecked="True" Click="OnBlurModePixelateClick" />
                     <ToggleButton x:Name="BlurModeBoxBtn" Content="Размытие" Style="{StaticResource DarkToggleButton}" Margin="4,0,0,0" Click="OnBlurModeBoxClick" />
+                    <ToggleButton x:Name="BlurModeSolidBtn" Content="Закраска" Style="{StaticResource DarkToggleButton}" Margin="4,0,0,0" Click="OnBlurModeSolidClick" />
                     <TextBlock Text="Сила:" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="10,0,6,0" />
                     <Slider x:Name="BlurStrengthSlider"
                             Style="{StaticResource DarkSlider}"
@@ -182,6 +206,27 @@
                                VerticalAlignment="Center"
                                Width="22"
                                Margin="5,0,0,0" />
+                </StackPanel>
+
+                <!-- Color Picker HUD -->
+                <StackPanel x:Name="ColorPickerHudPanel" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+                    <Border Style="{StaticResource ToolbarSeparator}" Margin="10,0" />
+                    <Border x:Name="PickedColorSwatch" Width="18" Height="18" CornerRadius="4" Background="#EF4444" BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1" Margin="0,0,7,0" />
+                    <TextBlock x:Name="PickedColorHexText" Text="#EF4444" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock x:Name="PickedColorRgbText" Text="rgb(239, 68, 68)" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock Text="ЛКМ — HEX · Shift+ЛКМ — RGB" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                </StackPanel>
+
+                <!-- Beautify Options -->
+                <StackPanel x:Name="BeautifyOptionsPanel" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+                    <Border Style="{StaticResource ToolbarSeparator}" Margin="10,0" />
+                    <StackPanel x:Name="BeautifyPresetsPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock Text="Отступ:" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,4,0" />
+                    <Slider x:Name="BeautifyPaddingSlider" Style="{StaticResource DarkSlider}" Width="66" Minimum="0" Maximum="96" Value="32" ValueChanged="OnBeautifySliderChanged" />
+                    <TextBlock Text="Углы:" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="8,0,4,0" />
+                    <Slider x:Name="BeautifyRadiusSlider" Style="{StaticResource DarkSlider}" Width="56" Minimum="0" Maximum="32" Value="14" ValueChanged="OnBeautifySliderChanged" />
+                    <TextBlock Text="Тень:" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="8,0,4,0" />
+                    <Slider x:Name="BeautifyShadowSlider" Style="{StaticResource DarkSlider}" Width="56" Minimum="0" Maximum="70" Value="35" ValueChanged="OnBeautifySliderChanged" />
                 </StackPanel>
 
                 <!-- Step Number Options -->
@@ -212,14 +257,16 @@
                           PreviewMouseMove="OnViewportPreviewMouseMove"
                           PreviewMouseUp="OnViewportPreviewMouseUp">
                 <Grid HorizontalAlignment="Center" VerticalAlignment="Center" Margin="28">
-                    <Border BorderBrush="{DynamicResource CanvasFrameBorderBrush}" BorderThickness="1" Background="{DynamicResource BgSurfaceBrush}">
-                        <Border.Effect>
-                            <DropShadowEffect BlurRadius="22" ShadowDepth="4" Opacity="0.32" Color="#000000" />
-                        </Border.Effect>
-                        <Border.LayoutTransform>
-                            <ScaleTransform x:Name="ZoomTransform" ScaleX="1" ScaleY="1" />
-                        </Border.LayoutTransform>
-                        <controls:AnnotationCanvas x:Name="EditorCanvas" />
+                    <Border x:Name="BeautifyPreviewBorder" Padding="0" Background="Transparent">
+                        <Border x:Name="CanvasFrameBorder" BorderBrush="{DynamicResource CanvasFrameBorderBrush}" BorderThickness="1" Background="{DynamicResource BgSurfaceBrush}">
+                            <Border.Effect>
+                                <DropShadowEffect x:Name="CanvasShadowEffect" BlurRadius="22" ShadowDepth="4" Opacity="0.32" Color="#000000" />
+                            </Border.Effect>
+                            <Border.LayoutTransform>
+                                <ScaleTransform x:Name="ZoomTransform" ScaleX="1" ScaleY="1" />
+                            </Border.LayoutTransform>
+                            <controls:AnnotationCanvas x:Name="EditorCanvas" />
+                        </Border>
                     </Border>
                 </Grid>
             </ScrollViewer>
@@ -254,6 +301,12 @@
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Button x:Name="OcrButton" Style="{StaticResource DarkButton}" Padding="10,5" Margin="0,0,6,0" Click="OnOcrClick" ToolTip="Распознать текст офлайн (OCR)">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="{StaticResource IconOcr}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.7" Width="14" Height="14" Stretch="Uniform" Margin="0,0,5,0" />
+                            <TextBlock x:Name="OcrButtonText" Text="Текст" />
+                        </StackPanel>
+                    </Button>
                     <Button Style="{StaticResource DarkButton}" Padding="10,5" Margin="0,0,6,0" Click="OnPinClick" ToolTip="Закрепить поверх всех окон (Ctrl+P)">
                         <StackPanel Orientation="Horizontal">
                             <Path Data="{StaticResource IconPin}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.6" Width="14" Height="14" Stretch="Uniform" Margin="0,0,6,0" />

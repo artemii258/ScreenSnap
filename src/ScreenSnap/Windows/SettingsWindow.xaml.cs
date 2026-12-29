@@ -46,6 +46,9 @@ public partial class SettingsWindow : Window
         ActiveWindowHotkeyBox.BindingChanged += (_, _) => ValidateHotkeyConflicts();
         FullScreenHotkeyBox.BindingChanged += (_, _) => ValidateHotkeyConflicts();
         HistoryHotkeyBox.BindingChanged += (_, _) => ValidateHotkeyConflicts();
+        RepeatRegionHotkeyBox.BindingChanged += (_, _) => ValidateHotkeyConflicts();
+        ScrollingCaptureHotkeyBox.BindingChanged += (_, _) => ValidateHotkeyConflicts();
+        DelayedCaptureHotkeyBox.BindingChanged += (_, _) => ValidateHotkeyConflicts();
     }
 
     private void LoadIntoUi(AppSettings s)
@@ -55,6 +58,9 @@ public partial class SettingsWindow : Window
         ActiveWindowHotkeyBox.Binding = s.ActiveWindowHotkey.Clone();
         FullScreenHotkeyBox.Binding = s.FullScreenHotkey.Clone();
         HistoryHotkeyBox.Binding = s.HistoryHotkey.Clone();
+        RepeatRegionHotkeyBox.Binding = s.RepeatRegionHotkey.Clone();
+        ScrollingCaptureHotkeyBox.Binding = s.ScrollingCaptureHotkey.Clone();
+        DelayedCaptureHotkeyBox.Binding = s.DelayedCaptureHotkey.Clone();
 
         SaveDirTextBox.Text = s.SaveDirectory;
         FilePatternTextBox.Text = s.FileNamePattern;
@@ -207,7 +213,10 @@ public partial class SettingsWindow : Window
             ("Выбор окна", WindowPickerHotkeyBox.Binding),
             ("Активное окно", ActiveWindowHotkeyBox.Binding),
             ("Весь экран", FullScreenHotkeyBox.Binding),
-            ("История скриншотов", HistoryHotkeyBox.Binding)
+            ("История скриншотов", HistoryHotkeyBox.Binding),
+            ("Повторить область", RepeatRegionHotkeyBox.Binding),
+            ("Скриншот с прокруткой", ScrollingCaptureHotkeyBox.Binding),
+            ("Отложенный снимок", DelayedCaptureHotkeyBox.Binding)
         };
 
         var conflicts = new List<string>();
@@ -258,6 +267,9 @@ public partial class SettingsWindow : Window
         ActiveWindowHotkeyBox.Binding = new HotkeyBinding(Key.Snapshot, alt: true);
         FullScreenHotkeyBox.Binding = new HotkeyBinding(Key.Snapshot, ctrl: true);
         HistoryHotkeyBox.Binding = new HotkeyBinding(Key.H, ctrl: true, shift: true);
+        RepeatRegionHotkeyBox.Binding = new HotkeyBinding(Key.R, ctrl: true, shift: true);
+        ScrollingCaptureHotkeyBox.Binding = new HotkeyBinding(Key.S, ctrl: true, shift: true);
+        DelayedCaptureHotkeyBox.Binding = new HotkeyBinding(Key.None);
         ValidateHotkeyConflicts();
     }
 
@@ -318,6 +330,9 @@ public partial class SettingsWindow : Window
             ActiveWindowHotkey = ActiveWindowHotkeyBox.Binding.Clone(),
             FullScreenHotkey = FullScreenHotkeyBox.Binding.Clone(),
             HistoryHotkey = HistoryHotkeyBox.Binding.Clone(),
+            RepeatRegionHotkey = RepeatRegionHotkeyBox.Binding.Clone(),
+            ScrollingCaptureHotkey = ScrollingCaptureHotkeyBox.Binding.Clone(),
+            DelayedCaptureHotkey = DelayedCaptureHotkeyBox.Binding.Clone(),
             SaveDirectory = string.IsNullOrWhiteSpace(SaveDirTextBox.Text)
                 ? AppSettings.GetDefaultSaveDirectory()
                 : SaveDirTextBox.Text.Trim(),
@@ -341,7 +356,13 @@ public partial class SettingsWindow : Window
             LastNotifiedUpdateVersion = ResultSettings.LastNotifiedUpdateVersion,
             LastUpdateToastUtc = ResultSettings.LastUpdateToastUtc,
             UpdateSnoozeUntilUtc = ResultSettings.UpdateSnoozeUntilUtc,
-            UpdateRemindCount = ResultSettings.UpdateRemindCount
+            UpdateRemindCount = ResultSettings.UpdateRemindCount,
+            LastRegionX = ResultSettings.LastRegionX,
+            LastRegionY = ResultSettings.LastRegionY,
+            LastRegionWidth = ResultSettings.LastRegionWidth,
+            LastRegionHeight = ResultSettings.LastRegionHeight,
+            CaptureDelaySeconds = ResultSettings.CaptureDelaySeconds,
+            OcrStripLineBreaks = ResultSettings.OcrStripLineBreaks
         };
 
         DialogResult = true;

@@ -11,7 +11,7 @@ namespace ScreenSnap.Services;
 /// </summary>
 public static class BlurProcessor
 {
-    public static BitmapSource? ProcessRegion(BitmapSource source, Int32Rect region, BlurMode mode, int strength)
+    public static BitmapSource? ProcessRegion(BitmapSource source, Int32Rect region, BlurMode mode, int strength, Color? solidColor = null)
     {
         ArgumentNullException.ThrowIfNull(source);
 
@@ -29,21 +29,36 @@ public static class BlurProcessor
         if (w <= 0 || h <= 0)
             return null;
 
-        BitmapSource bgra = source.Format == PixelFormats.Bgra32
-            ? source
-            : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
-
         int stride = w * 4;
         byte[] buffer = new byte[stride * h];
-        bgra.CopyPixels(new Int32Rect(x, y, w, h), buffer, stride, 0);
 
-        if (mode == BlurMode.Pixelate)
+        if (mode == BlurMode.Solid)
         {
-            ApplyPixelate(buffer, w, h, Math.Clamp(strength, 2, 64));
+            Color fill = solidColor ?? Color.FromRgb(15, 23, 42);
+            for (int i = 0; i < buffer.Length; i += 4)
+            {
+                buffer[i] = fill.B;
+                buffer[i + 1] = fill.G;
+                buffer[i + 2] = fill.R;
+                buffer[i + 3] = 255;
+            }
         }
         else
         {
-            ApplyBoxBlur(buffer, w, h, Math.Clamp(strength, 1, 40), passes: 3);
+            BitmapSource bgra = source.Format == PixelFormats.Bgra32
+                ? source
+                : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+
+            bgra.CopyPixels(new Int32Rect(x, y, w, h), buffer, stride, 0);
+
+            if (mode == BlurMode.Pixelate)
+            {
+                ApplyPixelate(buffer, w, h, Math.Clamp(strength, 2, 64));
+            }
+            else
+            {
+                ApplyBoxBlur(buffer, w, h, Math.Clamp(strength, 1, 40), passes: 3);
+            }
         }
 
         var result = BitmapSource.Create(w, h, 96.0, 96.0, PixelFormats.Bgra32, null, buffer, stride);

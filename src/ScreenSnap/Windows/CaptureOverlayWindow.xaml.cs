@@ -40,6 +40,7 @@ public partial class CaptureOverlayWindow : Window
     private readonly IReadOnlyList<WindowInfo> _windows;
     private readonly AppSettings _settings;
 
+    private readonly bool _isScrollingMode;
     private bool _isWindowPickerMode;
     private bool _isDrawing;
     private bool _isAdjusting;
@@ -78,10 +79,20 @@ public partial class CaptureOverlayWindow : Window
         _captured = captured;
         _windows = windows;
         _settings = settings;
+        _isScrollingMode = initialMode == CaptureMode.Scrolling;
         _isWindowPickerMode = initialMode == CaptureMode.WindowPicker;
 
-        ModeRegionRadio.IsChecked = !_isWindowPickerMode;
-        ModeWindowRadio.IsChecked = _isWindowPickerMode;
+        if (_isScrollingMode)
+        {
+            ModeRegionRadio.Visibility = Visibility.Collapsed;
+            ModeWindowRadio.Visibility = Visibility.Collapsed;
+            ModeHintText.Text = "Выделите область для прокрутки · Esc — выход";
+        }
+        else
+        {
+            ModeRegionRadio.IsChecked = !_isWindowPickerMode;
+            ModeWindowRadio.IsChecked = _isWindowPickerMode;
+        }
 
         // Build lightweight visual layer inside OverlayCanvas
         _bgImage = new Image
@@ -602,6 +613,12 @@ public partial class CaptureOverlayWindow : Window
 
     private void HandleSelectionComplete()
     {
+        if (_isScrollingMode)
+        {
+            FinishWithAction(OverlayAction.Edit);
+            return;
+        }
+
         switch (_settings.AfterRegionCapture)
         {
             case AfterCaptureAction.OpenEditor:
@@ -854,8 +871,11 @@ public partial class CaptureOverlayWindow : Window
 
         if (e.Key == Key.Tab)
         {
-            e.Handled = true;
-            SetWindowPickerMode(!_isWindowPickerMode);
+            if (!_isScrollingMode)
+            {
+                e.Handled = true;
+                SetWindowPickerMode(!_isWindowPickerMode);
+            }
             return;
         }
 

@@ -108,6 +108,47 @@ public sealed class RemoveAnnotationCommand : IEditorCommand
     }
 }
 
+public sealed class ReorderAnnotationCommand : IEditorCommand
+{
+    private readonly IList<AnnotationItem> _annotations;
+    private readonly AnnotationItem _item;
+    private readonly int _newIndex;
+    private int _oldIndex = -1;
+
+    public string Description { get; }
+
+    public ReorderAnnotationCommand(IList<AnnotationItem> annotations, AnnotationItem item, int newIndex, string description = "Изменить порядок")
+    {
+        _annotations = annotations;
+        _item = item;
+        _newIndex = newIndex;
+        Description = description;
+    }
+
+    public void Execute()
+    {
+        _oldIndex = _annotations.IndexOf(_item);
+        if (_oldIndex < 0) return;
+
+        int target = Math.Clamp(_newIndex, 0, Math.Max(0, _annotations.Count - 1));
+        if (_oldIndex == target) return;
+
+        _annotations.RemoveAt(_oldIndex);
+        _annotations.Insert(target, _item);
+    }
+
+    public void Undo()
+    {
+        if (_oldIndex < 0) return;
+        int cur = _annotations.IndexOf(_item);
+        if (cur < 0 || cur == _oldIndex) return;
+
+        _annotations.RemoveAt(cur);
+        int restore = Math.Clamp(_oldIndex, 0, _annotations.Count);
+        _annotations.Insert(restore, _item);
+    }
+}
+
 public sealed class ModifyAnnotationCommand : IEditorCommand
 {
     private readonly AnnotationItem _target;

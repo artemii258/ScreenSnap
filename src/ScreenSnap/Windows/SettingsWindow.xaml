@@ -4,7 +4,7 @@
         xmlns:controls="clr-namespace:ScreenSnap.Controls"
         Title="Настройки — ScreenSnap"
         Icon="pack://application:,,,/ScreenSnap;component/Assets/app.ico"
-        Width="600"
+        Width="660"
         MaxHeight="820"
         SizeToContent="Height"
         ResizeMode="NoResize"
@@ -43,30 +43,37 @@
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="205" />
+                                <ColumnDefinition Width="156" />
+                                <ColumnDefinition Width="14" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="156" />
                             </Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="29" />
                                 <RowDefinition Height="29" />
                                 <RowDefinition Height="29" />
                                 <RowDefinition Height="29" />
-                                <RowDefinition Height="29" />
                             </Grid.RowDefinitions>
 
-                            <TextBlock Grid.Row="0" Text="Снимок области" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
-                            <controls:HotkeyBox x:Name="RegionHotkeyBox" Grid.Row="0" Grid.Column="1" MinHeight="25" Padding="9,1" Margin="0,2" Style="{StaticResource DarkTextBox}" />
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Снимок области" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <controls:HotkeyBox x:Name="RegionHotkeyBox" Grid.Row="0" Grid.Column="1" MinHeight="25" Padding="7,1" Margin="0,2" FontSize="11.5" Style="{StaticResource DarkTextBox}" />
+                            <TextBlock Grid.Row="0" Grid.Column="3" Text="Повторить область" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <controls:HotkeyBox x:Name="RepeatRegionHotkeyBox" Grid.Row="0" Grid.Column="4" MinHeight="25" Padding="7,1" Margin="0,2" FontSize="11.5" Style="{StaticResource DarkTextBox}" />
 
-                            <TextBlock Grid.Row="1" Text="Выбор окна (мышкой)" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
-                            <controls:HotkeyBox x:Name="WindowPickerHotkeyBox" Grid.Row="1" Grid.Column="1" MinHeight="25" Padding="9,1" Margin="0,2" Style="{StaticResource DarkTextBox}" />
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Выбор окна" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <controls:HotkeyBox x:Name="WindowPickerHotkeyBox" Grid.Row="1" Grid.Column="1" MinHeight="25" Padding="7,1" Margin="0,2" FontSize="11.5" Style="{StaticResource DarkTextBox}" />
+                            <TextBlock Grid.Row="1" Grid.Column="3" Text="Прокрутка" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <controls:HotkeyBox x:Name="ScrollingCaptureHotkeyBox" Grid.Row="1" Grid.Column="4" MinHeight="25" Padding="7,1" Margin="0,2" FontSize="11.5" Style="{StaticResource DarkTextBox}" />
 
-                            <TextBlock Grid.Row="2" Text="Активное окно" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
-                            <controls:HotkeyBox x:Name="ActiveWindowHotkeyBox" Grid.Row="2" Grid.Column="1" MinHeight="25" Padding="9,1" Margin="0,2" Style="{StaticResource DarkTextBox}" />
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Активное окно" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <controls:HotkeyBox x:Name="ActiveWindowHotkeyBox" Grid.Row="2" Grid.Column="1" MinHeight="25" Padding="7,1" Margin="0,2" FontSize="11.5" Style="{StaticResource DarkTextBox}" />
+                            <TextBlock Grid.Row="2" Grid.Column="3" Text="Отложенный снимок" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <controls:HotkeyBox x:Name="DelayedCaptureHotkeyBox" Grid.Row="2" Grid.Column="4" MinHeight="25" Padding="7,1" Margin="0,2" FontSize="11.5" Style="{StaticResource DarkTextBox}" />
 
-                            <TextBlock Grid.Row="3" Text="Весь экран" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
-                            <controls:HotkeyBox x:Name="FullScreenHotkeyBox" Grid.Row="3" Grid.Column="1" MinHeight="25" Padding="9,1" Margin="0,2" Style="{StaticResource DarkTextBox}" />
-
-                            <TextBlock Grid.Row="4" Text="История скриншотов" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
-                            <controls:HotkeyBox x:Name="HistoryHotkeyBox" Grid.Row="4" Grid.Column="1" MinHeight="25" Padding="9,1" Margin="0,2" Style="{StaticResource DarkTextBox}" />
+                            <TextBlock Grid.Row="3" Grid.Column="0" Text="Весь экран" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <controls:HotkeyBox x:Name="FullScreenHotkeyBox" Grid.Row="3" Grid.Column="1" MinHeight="25" Padding="7,1" Margin="0,2" FontSize="11.5" Style="{StaticResource DarkTextBox}" />
+                            <TextBlock Grid.Row="3" Grid.Column="3" Text="История" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <controls:HotkeyBox x:Name="HistoryHotkeyBox" Grid.Row="3" Grid.Column="4" MinHeight="25" Padding="7,1" Margin="0,2" FontSize="11.5" Style="{StaticResource DarkTextBox}" />
                         </Grid>
 
                         <TextBlock Text="Кликните на поле и нажмите комбинацию. Backspace — очистить, Esc — отменить."
@@ -128,6 +135,7 @@
                                 <ComboBox x:Name="FormatComboBox" MinHeight="27" Style="{StaticResource DarkComboBox}" SelectionChanged="OnFormatChanged">
                                     <ComboBoxItem Content="PNG" Tag="Png" />
                                     <ComboBoxItem Content="JPEG" Tag="Jpeg" />
+                                    <ComboBoxItem Content="WebP" Tag="WebP" />
                                     <ComboBoxItem Content="BMP" Tag="Bmp" />
                                 </ComboBox>
                             </StackPanel>
@@ -174,18 +182,22 @@
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="230" />
+                                <ColumnDefinition Width="284" />
                             </Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="30" />
-                                <RowDefinition Height="30" />
-                                <RowDefinition Height="30" />
+                                <RowDefinition Height="32" />
+                                <RowDefinition Height="32" />
+                                <RowDefinition Height="32" />
                             </Grid.RowDefinitions>
 
                             <TextBlock Grid.Row="0" Text="Тема оформления" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
                             <ComboBox x:Name="ThemeCombo" Grid.Row="0" Grid.Column="1" Margin="0,2" Style="{StaticResource DarkComboBox}" SelectionChanged="OnThemeChanged">
                                 <ComboBoxItem Content="Как в системе (авто)" Tag="System" />
                                 <ComboBoxItem Content="Светлая (Catppuccin Latte)" Tag="Light" />
+                                <ComboBoxItem Content="Тёплая светлая (Rosé Pine Dawn)" Tag="RosePineDawn" />
+                                <ComboBoxItem Content="Мягкая тёмная (Catppuccin Frappé)" Tag="Frappe" />
+                                <ComboBoxItem Content="Скандинавская (Nord Frost)" Tag="Nord" />
+                                <ComboBoxItem Content="Хвойная (Everforest Soft)" Tag="Everforest" />
                                 <ComboBoxItem Content="Тёмная (Catppuccin Mocha)" Tag="Dark" />
                             </ComboBox>
 

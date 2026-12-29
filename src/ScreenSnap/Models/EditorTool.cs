@@ -12,11 +12,14 @@ public enum EditorTool
     Text,
     Blur,
     Step,
-    Crop
+    Crop,
+    ColorPicker,
+    Ruler
 }
 
 public enum BlurMode
 {
     Pixelate,
-    BoxBlur
+    BoxBlur,
+    Solid
 }

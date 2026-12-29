@@ -71,6 +71,33 @@ public static class NativeMethods
     public static extern bool GetCursorPos(out POINT lpPoint);
 
     [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SetCursorPos(int X, int Y);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+
+    public static void SendMouseWheel(int wheelDelta)
+    {
+        var inputs = new INPUT[]
+        {
+            new()
+            {
+                type = NativeConstants.INPUT_MOUSE,
+                u = new INPUTUNION
+                {
+                    mi = new MOUSEINPUT
+                    {
+                        mouseData = unchecked((uint)wheelDelta),
+                        dwFlags = NativeConstants.MOUSEEVENTF_WHEEL
+                    }
+                }
+            }
+        };
+        SendInput(1, inputs, Marshal.SizeOf<INPUT>());
+    }
+
+    [DllImport("user32.dll")]
     public static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
 
     [DllImport("user32.dll")]

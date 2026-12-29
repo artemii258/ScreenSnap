@@ -33,6 +33,8 @@ public partial class TrayPopupWindow : Window
     private readonly ReleaseUpdateInfo? _availableUpdate;
     private readonly Action<ReleaseUpdateInfo>? _onUpdateRequested;
     private readonly bool _isUpdateReady;
+    private readonly Action? _onRepeatRegionRequested;
+    private readonly Action<int>? _onDelayChanged;
     private bool _isClosing;
 
     public bool AutoPositionNearCursor { get; set; } = true;
@@ -51,7 +53,9 @@ public partial class TrayPopupWindow : Window
         Action<string, string, ToastKind, string?> onNotify,
         ReleaseUpdateInfo? availableUpdate = null,
         Action<ReleaseUpdateInfo>? onUpdateRequested = null,
-        bool isUpdateReady = false)
+        bool isUpdateReady = false,
+        Action? onRepeatRegionRequested = null,
+        Action<int>? onDelayChanged = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(historyService);
@@ -79,8 +83,11 @@ public partial class TrayPopupWindow : Window
         _availableUpdate = availableUpdate;
         _onUpdateRequested = onUpdateRequested;
         _isUpdateReady = isUpdateReady;
+        _onRepeatRegionRequested = onRepeatRegionRequested;
+        _onDelayChanged = onDelayChanged;
 
         ApplyHotkeyLabels();
+        ApplyExtraModeControls();
         UpdateThemeIcon(ThemeService.IsDark);
         ApplyUpdateBanner();
         PopulateRecentThumbnails();
@@ -127,6 +134,38 @@ public partial class TrayPopupWindow : Window
         double top = Math.Clamp(desiredTop, minTop, maxTop);
 
         return new Point(left, top);
+    }
+
+    private void ApplyExtraModeControls()
+    {
+        RepeatRegionButton.IsEnabled = _settings.HasLastRegion;
+        int d = _settings.CaptureDelaySeconds;
+        Delay0Btn.IsChecked = d == 0;
+        Delay3Btn.IsChecked = d == 3;
+        Delay5Btn.IsChecked = d == 5;
+        Delay10Btn.IsChecked = d == 10;
+    }
+
+    private void OnRepeatRegionClick(object sender, RoutedEventArgs e)
+    {
+        Dismiss();
+        _onRepeatRegionRequested?.Invoke();
+    }
+
+    private void OnScrollingCaptureClick(object sender, RoutedEventArgs e)
+    {
+        Dismiss();
+        _onCaptureRequested(CaptureMode.Scrolling);
+    }
+
+    private void OnDelayPillClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Primitives.ToggleButton tb && int.TryParse(tb.Tag?.ToString(), out int sec))
+        {
+            _settings.CaptureDelaySeconds = sec;
+            ApplyExtraModeControls();
+            _onDelayChanged?.Invoke(sec);
+        }
     }
 
     private void ApplyHotkeyLabels()

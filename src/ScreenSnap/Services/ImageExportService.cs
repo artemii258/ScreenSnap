@@ -85,24 +85,29 @@ public static class ImageExportService
         if (!string.IsNullOrEmpty(dir))
             Directory.CreateDirectory(dir);
 
-        BitmapSource toEncode = format is SaveImageFormat.Jpeg or SaveImageFormat.Bmp
-            ? FlattenOnWhiteIfNeeded(image)
-            : image;
-
-        BitmapEncoder encoder = format switch
-        {
-            SaveImageFormat.Jpeg => new JpegBitmapEncoder { QualityLevel = Math.Clamp(jpegQuality, 50, 100) },
-            SaveImageFormat.Bmp => new BmpBitmapEncoder(),
-            _ => new PngBitmapEncoder()
-        };
-
-        encoder.Frames.Add(BitmapFrame.Create(toEncode));
-
         string tempPath = filePath + ".tmp";
         try
         {
-            using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            if (format == SaveImageFormat.WebP)
             {
+                using var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None);
+                WebPEncoder.Encode(image, fs);
+            }
+            else
+            {
+                BitmapSource toEncode = format is SaveImageFormat.Jpeg or SaveImageFormat.Bmp
+                    ? FlattenOnWhiteIfNeeded(image)
+                    : image;
+
+                BitmapEncoder encoder = format switch
+                {
+                    SaveImageFormat.Jpeg => new JpegBitmapEncoder { QualityLevel = Math.Clamp(jpegQuality, 50, 100) },
+                    SaveImageFormat.Bmp => new BmpBitmapEncoder(),
+                    _ => new PngBitmapEncoder()
+                };
+
+                encoder.Frames.Add(BitmapFrame.Create(toEncode));
+                using var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None);
                 encoder.Save(fs);
             }
             File.Move(tempPath, filePath, overwrite: true);
@@ -142,6 +147,7 @@ public static class ImageExportService
         {
             ".jpg" or ".jpeg" => SaveImageFormat.Jpeg,
             ".bmp" => SaveImageFormat.Bmp,
+            ".webp" => SaveImageFormat.WebP,
             ".png" => SaveImageFormat.Png,
             _ => fallback
         };

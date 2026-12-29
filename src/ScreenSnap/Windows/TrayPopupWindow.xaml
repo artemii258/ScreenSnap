@@ -345,6 +345,59 @@
                 </Button>
             </Grid>
 
+            <!-- Extra Modes: Repeat Region, Scrolling Capture & Delay Pills -->
+            <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="6" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Button x:Name="RepeatRegionButton"
+                        Grid.Column="0"
+                        Style="{StaticResource TrayFooterTextButton}"
+                        Height="30"
+                        HorizontalAlignment="Stretch"
+                        ToolTip="Повторить последнюю выделенную область"
+                        Click="OnRepeatRegionClick">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Data="{StaticResource IconRepeat}" Width="12.5" Height="12.5" Stretch="Uniform"
+                              Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.8" Margin="0,0,5,0" />
+                        <TextBlock Text="Повтор области" FontSize="11.5" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Button x:Name="ScrollingCaptureButton"
+                        Grid.Column="2"
+                        Style="{StaticResource TrayFooterTextButton}"
+                        Height="30"
+                        HorizontalAlignment="Stretch"
+                        ToolTip="Скриншот с автоматической прокруткой"
+                        Click="OnScrollingCaptureClick">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Data="{StaticResource IconScroll}" Width="12.5" Height="12.5" Stretch="Uniform"
+                              Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.8" Margin="0,0,5,0" />
+                        <TextBlock Text="Прокрутка" FontSize="11.5" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+
+            <Grid Margin="0,7,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="2,0,8,0">
+                    <Path Data="{StaticResource IconTimer}" Width="12.5" Height="12.5" Stretch="Uniform"
+                          Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.8" Margin="0,0,5,0" />
+                    <TextBlock Text="Таймер:" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                </StackPanel>
+                <UniformGrid Grid.Column="1" Columns="4" Margin="-2,0,-2,0">
+                    <ToggleButton x:Name="Delay0Btn" Content="0с" Tag="0" Style="{StaticResource DarkToggleButton}" Margin="2,0" Padding="4,2" FontSize="11" Click="OnDelayPillClick" />
+                    <ToggleButton x:Name="Delay3Btn" Content="3с" Tag="3" Style="{StaticResource DarkToggleButton}" Margin="2,0" Padding="4,2" FontSize="11" Click="OnDelayPillClick" />
+                    <ToggleButton x:Name="Delay5Btn" Content="5с" Tag="5" Style="{StaticResource DarkToggleButton}" Margin="2,0" Padding="4,2" FontSize="11" Click="OnDelayPillClick" />
+                    <ToggleButton x:Name="Delay10Btn" Content="10с" Tag="10" Style="{StaticResource DarkToggleButton}" Margin="2,0" Padding="4,2" FontSize="11" Click="OnDelayPillClick" />
+                </UniformGrid>
+            </Grid>
+
             <!-- Recent History Thumbnails -->
             <StackPanel x:Name="RecentSection" Margin="0,11,0,0" Visibility="Collapsed">
                 <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,9" />

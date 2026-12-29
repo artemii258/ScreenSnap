@@ -135,12 +135,33 @@ public partial class PinWindow : Window
         menu.Items.Add(MakeItem("Копировать", "Ctrl+C", CopyImage));
         menu.Items.Add(MakeItem("Сохранить как…", "Ctrl+S", SaveImageAs));
         menu.Items.Add(MakeItem("Редактировать", "E", OpenInEditor));
+        var topmostItem = new MenuItem
+        {
+            Header = "Всегда поверх",
+            InputGestureText = "T",
+            IsCheckable = true,
+            IsChecked = Topmost,
+            Style = (Style)FindResource("DarkMenuItem")
+        };
+        topmostItem.Click += (_, _) => ToggleTopmost(topmostItem);
+        _topmostMenuItem = topmostItem;
+        menu.Items.Add(topmostItem);
         var sep = new Separator { Margin = new Thickness(6, 3, 6, 3) };
         sep.SetResourceReference(Control.BackgroundProperty, "BorderSubtleBrush");
         menu.Items.Add(sep);
         menu.Items.Add(MakeItem("Сбросить масштаб и прозрачность", "0", ResetView));
         menu.Items.Add(MakeItem("Закрыть", "Esc", Close));
         return menu;
+    }
+
+    private MenuItem? _topmostMenuItem;
+
+    internal void ToggleTopmost(MenuItem? menuItem = null)
+    {
+        Topmost = !Topmost;
+        if (menuItem is not null) menuItem.IsChecked = Topmost;
+        else if (_topmostMenuItem is not null) _topmostMenuItem.IsChecked = Topmost;
+        ShowHud(Topmost ? "Всегда поверх: вкл" : "Всегда поверх: выкл");
     }
 
     private MenuItem MakeItem(string header, string gesture, Action action)
@@ -226,6 +247,11 @@ public partial class PinWindow : Window
             e.Handled = true;
             OpenInEditor();
         }
+        else if (!ctrl && e.Key == Key.T)
+        {
+            e.Handled = true;
+            ToggleTopmost();
+        }
         else if (e.Key is Key.D0 or Key.NumPad0)
         {
             e.Handled = true;
@@ -255,11 +281,12 @@ public partial class PinWindow : Window
             Title = "Сохранить скриншот",
             InitialDirectory = _settings.SaveDirectory,
             FileName = SettingsService.FormatFileName(_settings.FileNamePattern, DateTime.Now, _settings.ImageFormat),
-            Filter = "PNG (*.png)|*.png|JPEG (*.jpg;*.jpeg)|*.jpg;*.jpeg|BMP (*.bmp)|*.bmp",
+            Filter = "PNG (*.png)|*.png|JPEG (*.jpg;*.jpeg)|*.jpg;*.jpeg|WebP (*.webp)|*.webp|BMP (*.bmp)|*.bmp",
             FilterIndex = _settings.ImageFormat switch
             {
                 SaveImageFormat.Jpeg => 2,
-                SaveImageFormat.Bmp => 3,
+                SaveImageFormat.WebP => 3,
+                SaveImageFormat.Bmp => 4,
                 _ => 1
             }
         };

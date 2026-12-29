@@ -14,6 +14,7 @@ public sealed class BlurAnnotation : AnnotationItem
     private Int32Rect _cachedPixelRect;
     private BlurMode _cachedMode;
     private int _cachedStrength;
+    private Color _cachedColor;
 
     public Rect Bounds { get; set; }
     public BlurMode Mode { get; set; } = BlurMode.Pixelate;
@@ -70,13 +71,20 @@ public sealed class BlurAnnotation : AnnotationItem
             || !ReferenceEquals(_cachedSource, backgroundImage)
             || _cachedPixelRect != pixelRect
             || _cachedMode != Mode
-            || _cachedStrength != Strength)
+            || _cachedStrength != Strength
+            || (Mode == BlurMode.Solid && _cachedColor != Color))
         {
-            _cachedPatch = BlurProcessor.ProcessRegion(backgroundImage, pixelRect, Mode, Strength);
+            _cachedPatch = BlurProcessor.ProcessRegion(
+                backgroundImage,
+                pixelRect,
+                Mode,
+                Strength,
+                Mode == BlurMode.Solid ? Color : null);
             _cachedSource = backgroundImage;
             _cachedPixelRect = pixelRect;
             _cachedMode = Mode;
             _cachedStrength = Strength;
+            _cachedColor = Color;
         }
 
         if (_cachedPatch is not null)

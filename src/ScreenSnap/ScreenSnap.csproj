@@ -2,7 +2,8 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
@@ -11,7 +12,7 @@
     <AssemblyName>ScreenSnap</AssemblyName>
     <RootNamespace>ScreenSnap</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.0.4</Version>
+    <Version>1.1.0</Version>
     <Product>ScreenSnap</Product>
     <Description>Быстрый нативный скриншотер для Windows 10/11</Description>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>

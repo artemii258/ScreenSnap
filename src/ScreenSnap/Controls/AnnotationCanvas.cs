@@ -36,6 +36,10 @@ public sealed class AnnotationCanvas : Canvas
     private bool _isDraggingSelection;
     private bool _isDraggingCrop;
     private bool _isDrawingNewCrop;
+    private bool _isMeasuringRuler;
+    private bool _hasRuler;
+    private Point _rulerStart;
+    private Point _rulerEnd;
     private Rect _cropRect = Rect.Empty;
     private Rect _cropDragStartRect = Rect.Empty;
 
@@ -106,6 +110,8 @@ public sealed class AnnotationCanvas : Canvas
     public event EventHandler<bool>? CropStateChanged;
     public event EventHandler? HistoryChanged;
     public event EventHandler? AnnotationsChanged;
+    public event EventHandler<(Color Color, Point Pos)>? ColorHovered;
+    public event EventHandler<(Color Color, bool CopyRgb)>? ColorPicked;
 
     public HistoryManager History => _history;
     public IReadOnlyList<AnnotationItem> Annotations => _annotations;
@@ -193,6 +199,12 @@ public sealed class AnnotationCanvas : Canvas
                 SelectedAnnotation = null;
             }
 
+            if (value != EditorTool.Ruler)
+            {
+                _isMeasuringRuler = false;
+                _hasRuler = false;
+            }
+
             UpdateCursor(Mouse.GetPosition(this));
             InvalidateVisual();
             ToolChanged?.Invoke(this, value);
@@ -205,6 +217,8 @@ public sealed class AnnotationCanvas : Canvas
         _annotations.Clear();
         _selectedAnnotation = null;
         _activeDrawing = null;
+        _isMeasuringRuler = false;
+        _hasRuler = false;
         _cropRect = Rect.Empty;
         _history.Clear();
         NextStepNumber = 1;
@@ -276,6 +290,43 @@ public sealed class AnnotationCanvas : Canvas
         var item = _selectedAnnotation;
         SelectedAnnotation = null;
         _history.Execute(new RemoveAnnotationCommand(_annotations, item));
+    }
+
+    public void DuplicateSelected()
+    {
+        if (IsEditingText || _selectedAnnotation is null) return;
+        var clone = _selectedAnnotation.Clone();
+        clone.Move(new Vector(16, 16));
+        _history.Execute(new AddAnnotationCommand(_annotations, clone));
+        ActiveTool = EditorTool.Select;
+        SelectedAnnotation = clone;
+    }
+
+    public void BringSelectedToFront()
+    {
+        if (IsEditingText || _selectedAnnotation is null) return;
+        int idx = _annotations.IndexOf(_selectedAnnotation);
+        if (idx >= 0 && idx < _annotations.Count - 1)
+        {
+            _history.Execute(new ReorderAnnotationCommand(_annotations, _selectedAnnotation, _annotations.Count - 1, "На передний план"));
+        }
+    }
+
+    public void SendSelectedToBack()
+    {
+        if (IsEditingText || _selectedAnnotation is null) return;
+        int idx = _annotations.IndexOf(_selectedAnnotation);
+        if (idx > 0)
+        {
+            _history.Execute(new ReorderAnnotationCommand(_annotations, _selectedAnnotation, 0, "На задний план"));
+        }
+    }
+
+    public void ClearRuler()
+    {
+        _isMeasuringRuler = false;
+        _hasRuler = false;
+        InvalidateVisual();
     }
 
     public bool Undo()
@@ -375,6 +426,48 @@ public sealed class AnnotationCanvas : Canvas
         {
             RenderCropOverlay(dc, _cropRect, _baseImage.PixelWidth, _baseImage.PixelHeight);
         }
+
+        // 6. Ruler measurement overlay
+        if (_activeTool == EditorTool.Ruler && _hasRuler)
+        {
+            RenderRulerOverlay(dc, _rulerStart, _rulerEnd);
+        }
+    }
+
+    private void RenderRulerOverlay(DrawingContext dc, Point start, Point end)
+    {
+        dc.DrawLine(SelectionBoxPen, start, end);
+        dc.DrawEllipse(HandleFillBrush, HandlePen, start, 4.0, 4.0);
+        dc.DrawEllipse(HandleFillBrush, HandlePen, end, 4.0, 4.0);
+
+        double dx = Math.Abs(end.X - start.X);
+        double dy = Math.Abs(end.Y - start.Y);
+        double len = Math.Sqrt(dx * dx + dy * dy);
+        string text = $"ΔX {dx:0} × ΔY {dy:0} · {len:0.#} px";
+
+        var ft = new FormattedText(
+            text,
+            System.Globalization.CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight,
+            new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal),
+            12.0,
+            Brushes.White,
+            1.0);
+
+        Point mid = new((start.X + end.X) / 2.0, (start.Y + end.Y) / 2.0);
+        double padX = 7;
+        double padY = 3;
+        double bw = ft.Width + padX * 2;
+        double bh = ft.Height + padY * 2;
+        double maxW = _baseImage?.PixelWidth ?? 1000;
+        double maxH = _baseImage?.PixelHeight ?? 1000;
+        double bx = Math.Clamp(mid.X - bw / 2.0, 4, Math.Max(4, maxW - bw - 4));
+        double by = Math.Clamp(mid.Y - bh - 10, 4, Math.Max(4, maxH - bh - 4));
+
+        var bg = new SolidColorBrush(Color.FromArgb(228, 24, 24, 37));
+        bg.Freeze();
+        dc.DrawRoundedRectangle(bg, HandlePen, new Rect(bx, by, bw, bh), 5, 5);
+        dc.DrawText(ft, new Point(bx + padX, by + padY));
     }
 
     private void RenderCropOverlay(DrawingContext dc, Rect crop, double imgW, double imgH)
@@ -443,6 +536,27 @@ public sealed class AnnotationCanvas : Canvas
         if (_activeTool == EditorTool.Select)
         {
             HandleSelectMouseDown(pos, e.ClickCount);
+            e.Handled = true;
+            return;
+        }
+
+        if (_activeTool == EditorTool.ColorPicker)
+        {
+            Color picked = ScreenCaptureService.GetPixelColor(_baseImage, (int)Math.Floor(pos.X), (int)Math.Floor(pos.Y));
+            bool copyRgb = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+            ColorPicked?.Invoke(this, (picked, copyRgb));
+            e.Handled = true;
+            return;
+        }
+
+        if (_activeTool == EditorTool.Ruler)
+        {
+            _rulerStart = pos;
+            _rulerEnd = pos;
+            _hasRuler = true;
+            _isMeasuringRuler = true;
+            CaptureMouse();
+            InvalidateVisual();
             e.Handled = true;
             return;
         }
@@ -592,11 +706,24 @@ public sealed class AnnotationCanvas : Canvas
             return;
         }
 
+        if (_isMeasuringRuler)
+        {
+            _rulerEnd = shift ? AnnotationItem.SnapTo45Degrees(_rulerStart, pos) : pos;
+            InvalidateVisual();
+            return;
+        }
+
         if (_activeDrawing is not null)
         {
             UpdateActiveDrawing(_activeDrawing, _dragStartPoint, pos, shift);
             InvalidateVisual();
             return;
+        }
+
+        if (_activeTool == EditorTool.ColorPicker)
+        {
+            Color hoverColor = ScreenCaptureService.GetPixelColor(_baseImage, (int)Math.Floor(pos.X), (int)Math.Floor(pos.Y));
+            ColorHovered?.Invoke(this, (hoverColor, pos));
         }
 
         UpdateCursor(pos);
@@ -629,6 +756,15 @@ public sealed class AnnotationCanvas : Canvas
                 _history.PushAlreadyExecuted(new ModifyAnnotationCommand(_selectedAnnotation, _beforeEditSnapshot, after, "Переместить/изменить фигуру"));
             }
             _beforeEditSnapshot = null;
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
+        if (_isMeasuringRuler)
+        {
+            _isMeasuringRuler = false;
+            ReleaseMouseCapture();
             InvalidateVisual();
             e.Handled = true;
             return;
@@ -696,6 +832,7 @@ public sealed class AnnotationCanvas : Canvas
         EditorTool.Blur => new BlurAnnotation
         {
             Bounds = new Rect(start, start),
+            Color = ActiveBlurMode == BlurMode.Solid ? Color.FromRgb(15, 23, 42) : ActiveColor,
             Mode = ActiveBlurMode,
             Strength = BlurStrength
         },
@@ -874,6 +1011,11 @@ public sealed class AnnotationCanvas : Canvas
         if (_activeDrawing is not null)
         {
             _activeDrawing = null;
+            InvalidateVisual();
+        }
+        if (_isMeasuringRuler)
+        {
+            _isMeasuringRuler = false;
             InvalidateVisual();
         }
     }

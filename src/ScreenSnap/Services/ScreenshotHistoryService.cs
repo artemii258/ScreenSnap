@@ -151,6 +151,110 @@ public sealed class ScreenshotHistoryService
         return LoadBitmapUnlocked(entry.ImageFileName, decodePixelWidth: 0, knownPixelWidth: entry.PixelWidth);
     }
 
+    private static readonly HashSet<string> ReservedDeviceNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+    };
+
+    public bool RenameEntry(string id, string newName, out string? errorMessage)
+    {
+        errorMessage = null;
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            errorMessage = "Некорректная запись.";
+            return false;
+        }
+
+        string trimmed = (newName ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            errorMessage = "Введите непустое название.";
+            return false;
+        }
+
+        char[] invalidChars = Path.GetInvalidFileNameChars();
+        if (trimmed.IndexOfAny(invalidChars) >= 0)
+        {
+            errorMessage = "Название содержит недопустимые символы Windows.";
+            return false;
+        }
+
+        string stem = trimmed.TrimEnd('.', ' ');
+        if (string.IsNullOrWhiteSpace(stem) || ReservedDeviceNames.Contains(stem))
+        {
+            errorMessage = "Это имя зарезервировано системой Windows.";
+            return false;
+        }
+
+        bool changed = false;
+        lock (_sync)
+        {
+            int idx = _entries.FindIndex(e => string.Equals(e.Id, id, StringComparison.Ordinal));
+            if (idx < 0)
+            {
+                errorMessage = "Запись не найдена.";
+                return false;
+            }
+
+            ScreenshotHistoryEntry target = _entries[idx];
+            if (target.HasExistingSavedFile)
+            {
+                string oldPath = target.SavedFilePath!;
+                string dir = Path.GetDirectoryName(oldPath) ?? string.Empty;
+                string ext = Path.GetExtension(oldPath);
+                string newFileName = stem.EndsWith(ext, StringComparison.OrdinalIgnoreCase)
+                    ? stem
+                    : stem + ext;
+                string newPath = Path.Combine(dir, newFileName);
+
+                if (!string.Equals(oldPath, newPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (File.Exists(newPath))
+                    {
+                        errorMessage = $"Файл «{newFileName}» уже существует в этой папке.";
+                        return false;
+                    }
+                    try
+                    {
+                        File.Move(oldPath, newPath);
+                        target.SavedFilePath = newPath;
+                    }
+                    catch (Exception ex)
+                    {
+                        errorMessage = "Не удалось переименовать файл: " + ex.Message;
+                        return false;
+                    }
+                }
+                else if (!string.Equals(oldPath, newPath, StringComparison.Ordinal))
+                {
+                    try
+                    {
+                        string tempPath = oldPath + ".renaming.tmp";
+                        File.Move(oldPath, tempPath);
+                        File.Move(tempPath, newPath);
+                        target.SavedFilePath = newPath;
+                    }
+                    catch
+                    {
+                        // Ignore case-only rename failure safely
+                    }
+                }
+            }
+
+            target.DisplayName = stem;
+            SaveIndexLocked();
+            changed = true;
+        }
+
+        if (changed)
+        {
+            HistoryChanged?.Invoke(this, EventArgs.Empty);
+        }
+        return true;
+    }
+
     public bool RemoveEntry(string id)
     {
         if (string.IsNullOrWhiteSpace(id))

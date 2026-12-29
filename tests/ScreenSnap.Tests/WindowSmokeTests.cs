@@ -118,15 +118,17 @@ public sealed class WindowSmokeTests
             {
                 Source = new Uri("pack://application:,,,/ScreenSnap;component/Themes/Colors.Dark.xaml")
             };
-            var lightDict = new ResourceDictionary
-            {
-                Source = new Uri("pack://application:,,,/ScreenSnap;component/Themes/Colors.Light.xaml")
-            };
-
             var darkKeys = darkDict.Keys.Cast<object>().Select(k => k.ToString()!).OrderBy(x => x).ToList();
-            var lightKeys = lightDict.Keys.Cast<object>().Select(k => k.ToString()!).OrderBy(x => x).ToList();
-            Assert.Equal(darkKeys, lightKeys);
             Assert.NotEmpty(darkKeys);
+
+            foreach (ThemeDescriptor desc in ThemeService.ConcreteThemes)
+            {
+                var dict = new ResourceDictionary { Source = desc.ResourceUri };
+                var keys = dict.Keys.Cast<object>().Select(k => k.ToString()!).OrderBy(x => x).ToList();
+                Assert.True(
+                    darkKeys.SequenceEqual(keys),
+                    $"Theme '{desc.Theme}' ({desc.DisplayName}) does not have exact key parity with Colors.Dark.xaml.");
+            }
 
             var stylesDict = new ResourceDictionary
             {
@@ -206,6 +208,18 @@ public sealed class WindowSmokeTests
             ShowMeasureAndClose(new EditorWindow(bmp, settings, _ => { }, (_, _, _, _) => { }));
             ShowMeasureAndClose(new CaptureOverlayWindow(captured, windows, CaptureMode.Region, settings));
             ShowMeasureAndClose(new CaptureOverlayWindow(captured, windows, CaptureMode.WindowPicker, settings));
+            ShowMeasureAndClose(new CaptureOverlayWindow(captured, windows, CaptureMode.Scrolling, settings));
+            ShowMeasureAndClose(new CountdownWindow(3, "Снимок области") { AutoPosition = false });
+            ShowMeasureAndClose(new ScrollingCaptureControlWindow { AutoPosition = false });
+            ShowMeasureAndClose(new OcrResultWindow(new[] { "Тест" }, "ru-RU", false));
+
+            foreach (AppTheme t in new[] { AppTheme.Frappe, AppTheme.Nord, AppTheme.Everforest, AppTheme.RosePineDawn })
+            {
+                ThemeService.ApplyTheme(t);
+                Assert.Equal(t, ThemeService.ActiveConcreteTheme);
+                Assert.NotEqual(Colors.Transparent, ThemeService.GetAccentColor());
+            }
+            ThemeService.ApplyTheme(theme);
 
             string tempHistoryDir = Path.Combine(Path.GetTempPath(), "ScreenSnapSmokeHist_" + Guid.NewGuid().ToString("N"));
             try

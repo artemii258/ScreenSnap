@@ -39,7 +39,8 @@
                              Margin="2,0,0,0"
                              Click="OnModeSwitchClick" />
                 <Border Style="{StaticResource ToolbarSeparator}" Height="16" Margin="6,0" />
-                <TextBlock Text="Tab — переключить · Esc — выход"
+                <TextBlock x:Name="ModeHintText"
+                           Text="Tab — переключить · Esc — выход"
                            FontSize="11.5"
                            Foreground="{DynamicResource TextSecondaryBrush}"
                            VerticalAlignment="Center"

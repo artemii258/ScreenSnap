@@ -5,7 +5,8 @@ public enum CaptureMode
     Region,
     WindowPicker,
     ActiveWindow,
-    FullScreen
+    FullScreen,
+    Scrolling
 }
 
 public enum AfterCaptureAction
@@ -20,5 +21,6 @@ public enum SaveImageFormat
 {
     Png,
     Jpeg,
-    Bmp
+    Bmp,
+    WebP
 }

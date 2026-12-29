@@ -11,14 +11,18 @@ public sealed record HotkeyRegistrationFailure(string ActionName, HotkeyBinding 
 public sealed class GlobalHotkeyService : IDisposable
 {
     private const int HistoryHotkeyId = 5;
+    private const int RepeatRegionHotkeyId = 6;
+    private const int DelayedCaptureHotkeyId = 8;
 
     private readonly HwndSource _hwndSource;
     private readonly Dictionary<int, CaptureMode> _registeredCaptureIds = new();
-    private bool _historyHotkeyRegistered;
+    private readonly HashSet<int> _registeredActionIds = new();
     private bool _disposed;
 
     public event EventHandler<CaptureMode>? HotkeyPressed;
     public event EventHandler? HistoryHotkeyPressed;
+    public event EventHandler? RepeatRegionHotkeyPressed;
+    public event EventHandler? DelayedCaptureHotkeyPressed;
 
     public GlobalHotkeyService()
     {
@@ -46,7 +50,10 @@ public sealed class GlobalHotkeyService : IDisposable
         TryRegisterCapture(2, "Выбор окна", CaptureMode.WindowPicker, settings.WindowPickerHotkey, failures);
         TryRegisterCapture(3, "Активное окно", CaptureMode.ActiveWindow, settings.ActiveWindowHotkey, failures);
         TryRegisterCapture(4, "Весь экран", CaptureMode.FullScreen, settings.FullScreenHotkey, failures);
-        TryRegisterHistory(settings.HistoryHotkey, failures);
+        TryRegisterAction(HistoryHotkeyId, "История скриншотов", settings.HistoryHotkey, failures);
+        TryRegisterAction(RepeatRegionHotkeyId, "Повторить область", settings.RepeatRegionHotkey, failures);
+        TryRegisterCapture(7, "Скриншот с прокруткой", CaptureMode.Scrolling, settings.ScrollingCaptureHotkey, failures);
+        TryRegisterAction(DelayedCaptureHotkeyId, "Отложенный снимок", settings.DelayedCaptureHotkey, failures);
         return failures;
     }
 
@@ -60,11 +67,11 @@ public sealed class GlobalHotkeyService : IDisposable
         }
         _registeredCaptureIds.Clear();
 
-        if (_historyHotkeyRegistered)
+        foreach (int id in _registeredActionIds)
         {
-            NativeMethods.UnregisterHotKey(_hwndSource.Handle, HistoryHotkeyId);
-            _historyHotkeyRegistered = false;
+            NativeMethods.UnregisterHotKey(_hwndSource.Handle, id);
         }
+        _registeredActionIds.Clear();
     }
 
     private void TryRegisterCapture(
@@ -95,7 +102,7 @@ public sealed class GlobalHotkeyService : IDisposable
         }
     }
 
-    private void TryRegisterHistory(HotkeyBinding binding, List<HotkeyRegistrationFailure> failures)
+    private void TryRegisterAction(int id, string actionName, HotkeyBinding? binding, List<HotkeyRegistrationFailure> failures)
     {
         if (_disposed || _hwndSource.IsDisposed || _hwndSource.Handle == IntPtr.Zero)
             return;
@@ -107,14 +114,14 @@ public sealed class GlobalHotkeyService : IDisposable
         if (vk == 0)
             return;
 
-        bool ok = NativeMethods.RegisterHotKey(_hwndSource.Handle, HistoryHotkeyId, binding.NativeModifiers, vk);
+        bool ok = NativeMethods.RegisterHotKey(_hwndSource.Handle, id, binding.NativeModifiers, vk);
         if (ok)
         {
-            _historyHotkeyRegistered = true;
+            _registeredActionIds.Add(id);
         }
         else
         {
-            failures.Add(new HotkeyRegistrationFailure("История скриншотов", binding));
+            failures.Add(new HotkeyRegistrationFailure(actionName, binding));
         }
     }
 
@@ -128,10 +135,21 @@ public sealed class GlobalHotkeyService : IDisposable
                 handled = true;
                 HotkeyPressed?.Invoke(this, mode);
             }
-            else if (id == HistoryHotkeyId && _historyHotkeyRegistered)
+            else if (_registeredActionIds.Contains(id))
             {
                 handled = true;
-                HistoryHotkeyPressed?.Invoke(this, EventArgs.Empty);
+                switch (id)
+                {
+                    case HistoryHotkeyId:
+                        HistoryHotkeyPressed?.Invoke(this, EventArgs.Empty);
+                        break;
+                    case RepeatRegionHotkeyId:
+                        RepeatRegionHotkeyPressed?.Invoke(this, EventArgs.Empty);
+                        break;
+                    case DelayedCaptureHotkeyId:
+                        DelayedCaptureHotkeyPressed?.Invoke(this, EventArgs.Empty);
+                        break;
+                }
             }
         }
         return IntPtr.Zero;

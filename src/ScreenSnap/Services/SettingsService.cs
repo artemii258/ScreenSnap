@@ -151,6 +151,7 @@ public sealed partial class SettingsService
     {
         SaveImageFormat.Jpeg => ".jpg",
         SaveImageFormat.Bmp => ".bmp",
+        SaveImageFormat.WebP => ".webp",
         _ => ".png"
     };
 
@@ -225,6 +226,12 @@ public sealed partial class SettingsService
         settings.ActiveWindowHotkey ??= new HotkeyBinding(System.Windows.Input.Key.Snapshot, alt: true);
         settings.FullScreenHotkey ??= new HotkeyBinding(System.Windows.Input.Key.Snapshot, ctrl: true);
         settings.HistoryHotkey ??= new HotkeyBinding(System.Windows.Input.Key.H, ctrl: true, shift: true);
+        settings.RepeatRegionHotkey ??= new HotkeyBinding(System.Windows.Input.Key.R, ctrl: true, shift: true);
+        settings.ScrollingCaptureHotkey ??= new HotkeyBinding(System.Windows.Input.Key.S, ctrl: true, shift: true);
+        settings.DelayedCaptureHotkey ??= new HotkeyBinding(System.Windows.Input.Key.None);
+        settings.CaptureDelaySeconds = settings.CaptureDelaySeconds is 0 or 3 or 5 or 10
+            ? settings.CaptureDelaySeconds
+            : 0;
 
         if (string.IsNullOrWhiteSpace(settings.SaveDirectory))
             settings.SaveDirectory = AppSettings.GetDefaultSaveDirectory();

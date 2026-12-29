@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
@@ -16,14 +17,16 @@ public sealed class TrayIconService : IDisposable
     private readonly NotifyIcon _notifyIcon;
     private readonly ContextMenuStrip _menu;
     private readonly ToolStripMenuItem _regionItem;
+    private readonly ToolStripMenuItem _repeatRegionItem;
+    private readonly ToolStripMenuItem _scrollingItem;
     private readonly ToolStripMenuItem _windowItem;
     private readonly ToolStripMenuItem _activeWindowItem;
     private readonly ToolStripMenuItem _fullScreenItem;
+    private readonly ToolStripMenuItem _delayMenu;
+    private readonly Dictionary<int, ToolStripMenuItem> _delayItems = new();
     private readonly ToolStripMenuItem _historyItem;
     private readonly ToolStripMenuItem _themeMenu;
-    private readonly ToolStripMenuItem _themeSystemItem;
-    private readonly ToolStripMenuItem _themeLightItem;
-    private readonly ToolStripMenuItem _themeDarkItem;
+    private readonly Dictionary<AppTheme, ToolStripMenuItem> _themeItems = new();
     private readonly ToolStripMenuItem _checkUpdatesItem;
     private readonly Icon _trayIcon;
     private Icon? _badgedIcon;
@@ -32,6 +35,8 @@ public sealed class TrayIconService : IDisposable
     private bool _disposed;
 
     public event EventHandler<CaptureMode>? CaptureRequested;
+    public event EventHandler? RepeatRegionRequested;
+    public event EventHandler<int>? DelaySelected;
     public event EventHandler<AppTheme>? ThemeSelected;
     public event EventHandler? TrayPopupRequested;
     public event EventHandler? HistoryRequested;
@@ -50,18 +55,38 @@ public sealed class TrayIconService : IDisposable
         };
 
         _regionItem = CreateMenuItem("Снимок области", () => CaptureRequested?.Invoke(this, CaptureMode.Region));
+        _repeatRegionItem = CreateMenuItem("Повторить область", () => RepeatRegionRequested?.Invoke(this, EventArgs.Empty));
+        _scrollingItem = CreateMenuItem("Скриншот с прокруткой", () => CaptureRequested?.Invoke(this, CaptureMode.Scrolling));
         _windowItem = CreateMenuItem("Выбор окна", () => CaptureRequested?.Invoke(this, CaptureMode.WindowPicker));
         _activeWindowItem = CreateMenuItem("Активное окно", () => CaptureRequested?.Invoke(this, CaptureMode.ActiveWindow));
         _fullScreenItem = CreateMenuItem("Весь экран", () => CaptureRequested?.Invoke(this, CaptureMode.FullScreen));
 
-        _themeSystemItem = CreateMenuItem("Как в системе", () => ThemeSelected?.Invoke(this, AppTheme.System));
-        _themeLightItem = CreateMenuItem("Светлая (Latte)", () => ThemeSelected?.Invoke(this, AppTheme.Light));
-        _themeDarkItem = CreateMenuItem("Тёмная (Mocha)", () => ThemeSelected?.Invoke(this, AppTheme.Dark));
+        _delayMenu = new ToolStripMenuItem("Таймер")
+        {
+            DropDown = new ToolStripDropDownMenu { ShowImageMargin = false }
+        };
+        foreach (var (sec, label) in new[] { (0, "Выключен"), (3, "3 секунды"), (5, "5 секунд"), (10, "10 секунд") })
+        {
+            int capturedSec = sec;
+            var item = CreateMenuItem(label, () => DelaySelected?.Invoke(this, capturedSec));
+            _delayItems[sec] = item;
+            _delayMenu.DropDownItems.Add(item);
+        }
+
         _themeMenu = new ToolStripMenuItem("Тема")
         {
             DropDown = new ToolStripDropDownMenu { ShowImageMargin = false }
         };
-        _themeMenu.DropDownItems.AddRange(new ToolStripItem[] { _themeSystemItem, _themeLightItem, _themeDarkItem });
+        var systemItem = CreateMenuItem("Как в системе", () => ThemeSelected?.Invoke(this, AppTheme.System));
+        _themeItems[AppTheme.System] = systemItem;
+        _themeMenu.DropDownItems.Add(systemItem);
+        foreach (ThemeDescriptor desc in ThemeService.ConcreteThemes)
+        {
+            AppTheme theme = desc.Theme;
+            var item = CreateMenuItem(desc.DisplayName, () => ThemeSelected?.Invoke(this, theme));
+            _themeItems[theme] = item;
+            _themeMenu.DropDownItems.Add(item);
+        }
 
         _historyItem = CreateMenuItem("История…", () => HistoryRequested?.Invoke(this, EventArgs.Empty));
         var openFolderItem = CreateMenuItem("Открыть папку скриншотов", () => OpenFolderRequested?.Invoke(this, EventArgs.Empty));
@@ -74,9 +99,12 @@ public sealed class TrayIconService : IDisposable
         _menu.Items.AddRange(new ToolStripItem[]
         {
             _regionItem,
+            _repeatRegionItem,
+            _scrollingItem,
             _windowItem,
             _activeWindowItem,
             _fullScreenItem,
+            _delayMenu,
             new ToolStripSeparator(),
             _historyItem,
             openFolderItem,
@@ -107,39 +135,63 @@ public sealed class TrayIconService : IDisposable
         };
     }
 
+    private static Color ToDrawingColor(System.Windows.Media.Color c) => Color.FromArgb(c.A, c.R, c.G, c.B);
+
     public void ApplyTheme(AppTheme selectedSetting, bool isDark)
     {
         if (_disposed) return;
 
-        var renderer = new CatppuccinMenuRenderer(isDark);
+        Color bg = ToDrawingColor(ThemeService.GetColor("BgSurfaceColor",
+            isDark ? System.Windows.Media.Color.FromRgb(24, 24, 37) : System.Windows.Media.Color.FromRgb(239, 241, 245)));
+        Color hover = ToDrawingColor(ThemeService.GetColor("BgHoverColor",
+            isDark ? System.Windows.Media.Color.FromRgb(69, 71, 90) : System.Windows.Media.Color.FromRgb(212, 218, 232)));
+        Color pressed = ToDrawingColor(ThemeService.GetColor("BgPressedColor",
+            isDark ? System.Windows.Media.Color.FromRgb(88, 91, 112) : System.Windows.Media.Color.FromRgb(196, 202, 218)));
+        Color border = ToDrawingColor(ThemeService.GetColor("BorderStrongColor",
+            isDark ? System.Windows.Media.Color.FromRgb(88, 91, 112) : System.Windows.Media.Color.FromRgb(172, 176, 190)));
+        Color separator = ToDrawingColor(ThemeService.GetColor("BorderSubtleColor",
+            isDark ? System.Windows.Media.Color.FromRgb(49, 50, 68) : System.Windows.Media.Color.FromRgb(204, 208, 218)));
+        Color fg = ToDrawingColor(ThemeService.GetColor("TextPrimaryColor",
+            isDark ? System.Windows.Media.Color.FromRgb(205, 214, 244) : System.Windows.Media.Color.FromRgb(76, 79, 105)));
+        Color muted = ToDrawingColor(ThemeService.GetColor("TextSecondaryColor",
+            isDark ? System.Windows.Media.Color.FromRgb(166, 173, 200) : System.Windows.Media.Color.FromRgb(108, 111, 133)));
+
+        var palette = new MenuPalette(bg, hover, pressed, border, separator, fg, muted);
+        var renderer = new ThemedMenuRenderer(palette);
         _menu.Renderer = renderer;
-        if (_themeMenu.DropDown is ToolStripDropDownMenu sub)
-        {
-            sub.Renderer = renderer;
-        }
+        if (_themeMenu.DropDown is ToolStripDropDownMenu themeSub)
+            themeSub.Renderer = renderer;
+        if (_delayMenu.DropDown is ToolStripDropDownMenu delaySub)
+            delaySub.Renderer = renderer;
 
-        Color fg = isDark ? Color.FromArgb(205, 214, 244) : Color.FromArgb(76, 79, 105);
         foreach (ToolStripItem item in _menu.Items)
-        {
             item.ForeColor = fg;
-        }
         foreach (ToolStripItem item in _themeMenu.DropDownItems)
-        {
             item.ForeColor = fg;
-        }
+        foreach (ToolStripItem item in _delayMenu.DropDownItems)
+            item.ForeColor = fg;
 
-        _themeSystemItem.Checked = selectedSetting == AppTheme.System;
-        _themeLightItem.Checked = selectedSetting == AppTheme.Light;
-        _themeDarkItem.Checked = selectedSetting == AppTheme.Dark;
+        foreach (var (theme, item) in _themeItems)
+        {
+            item.Checked = theme == selectedSetting;
+        }
     }
 
     public void UpdateShortcutLabels(AppSettings settings)
     {
         _regionItem.ShortcutKeyDisplayString = settings.RegionHotkey.IsEmpty ? "" : settings.RegionHotkey.DisplayText;
+        _repeatRegionItem.ShortcutKeyDisplayString = settings.RepeatRegionHotkey.IsEmpty ? "" : settings.RepeatRegionHotkey.DisplayText;
+        _repeatRegionItem.Enabled = settings.HasLastRegion;
+        _scrollingItem.ShortcutKeyDisplayString = settings.ScrollingCaptureHotkey.IsEmpty ? "" : settings.ScrollingCaptureHotkey.DisplayText;
         _windowItem.ShortcutKeyDisplayString = settings.WindowPickerHotkey.IsEmpty ? "" : settings.WindowPickerHotkey.DisplayText;
         _activeWindowItem.ShortcutKeyDisplayString = settings.ActiveWindowHotkey.IsEmpty ? "" : settings.ActiveWindowHotkey.DisplayText;
         _fullScreenItem.ShortcutKeyDisplayString = settings.FullScreenHotkey.IsEmpty ? "" : settings.FullScreenHotkey.DisplayText;
         _historyItem.ShortcutKeyDisplayString = settings.HistoryHotkey.IsEmpty ? "" : settings.HistoryHotkey.DisplayText;
+
+        foreach (var (sec, item) in _delayItems)
+        {
+            item.Checked = sec == settings.CaptureDelaySeconds;
+        }
     }
 
     public void ShowBalloon(string title, string message, ToolTipIcon icon = ToolTipIcon.Info)
@@ -284,21 +336,22 @@ public sealed class TrayIconService : IDisposable
         _trayIcon.Dispose();
     }
 
-    private sealed class CatppuccinMenuRenderer : ToolStripProfessionalRenderer
-    {
-        private readonly bool _isDark;
-        private readonly Color _separatorColor;
-        private readonly Color _hoverBg;
-        private readonly Color _hoverBorder;
-        private readonly Color _arrowColor;
+    private sealed record MenuPalette(
+        Color Bg,
+        Color Hover,
+        Color Pressed,
+        Color Border,
+        Color Separator,
+        Color Text,
+        Color Arrow);
 
-        public CatppuccinMenuRenderer(bool isDark) : base(new CatppuccinColorTable(isDark))
+    private sealed class ThemedMenuRenderer : ToolStripProfessionalRenderer
+    {
+        private readonly MenuPalette _palette;
+
+        public ThemedMenuRenderer(MenuPalette palette) : base(new ThemedColorTable(palette))
         {
-            _isDark = isDark;
-            _separatorColor = isDark ? Color.FromArgb(49, 50, 68) : Color.FromArgb(204, 208, 218);
-            _hoverBg = isDark ? Color.FromArgb(69, 71, 90) : Color.FromArgb(212, 218, 232);
-            _hoverBorder = isDark ? Color.FromArgb(88, 91, 112) : Color.FromArgb(172, 176, 190);
-            _arrowColor = isDark ? Color.FromArgb(166, 173, 200) : Color.FromArgb(108, 111, 133);
+            _palette = palette;
         }
 
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
@@ -313,50 +366,45 @@ public sealed class TrayIconService : IDisposable
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var rect = new RectangleF(4, 1, e.Item.Width - 8, e.Item.Height - 2);
             using var path = CreateRoundedRect(rect, 4f);
-            using var brush = new SolidBrush(_hoverBg);
-            using var pen = new Pen(_hoverBorder, 1f);
+            using var brush = new SolidBrush(_palette.Hover);
+            using var pen = new Pen(_palette.Border, 1f);
             g.FillPath(brush, path);
             g.DrawPath(pen, path);
         }
 
         protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
         {
-            e.ArrowColor = e.Item?.Selected == true
-                ? (_isDark ? Color.FromArgb(205, 214, 244) : Color.FromArgb(76, 79, 105))
-                : _arrowColor;
+            e.ArrowColor = e.Item?.Selected == true ? _palette.Text : _palette.Arrow;
             base.OnRenderArrow(e);
         }
 
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
         {
             int y = e.Item.Height / 2;
-            using var pen = new Pen(_separatorColor);
+            using var pen = new Pen(_palette.Separator);
             e.Graphics.DrawLine(pen, 8, y, e.Item.Width - 8, y);
         }
     }
 
-    private sealed class CatppuccinColorTable : ProfessionalColorTable
+    private sealed class ThemedColorTable : ProfessionalColorTable
     {
-        private readonly bool _isDark;
-        public CatppuccinColorTable(bool isDark) => _isDark = isDark;
+        private readonly MenuPalette _p;
+        public ThemedColorTable(MenuPalette palette) => _p = palette;
 
-        private Color HoverColor => _isDark ? Color.FromArgb(69, 71, 90) : Color.FromArgb(212, 218, 232);
-        private Color PressedColor => _isDark ? Color.FromArgb(88, 91, 112) : Color.FromArgb(196, 202, 218);
-
-        public override Color MenuBorder => _isDark ? Color.FromArgb(69, 71, 90) : Color.FromArgb(172, 176, 190);
-        public override Color ToolStripDropDownBackground => _isDark ? Color.FromArgb(24, 24, 37) : Color.FromArgb(239, 241, 245);
-        public override Color MenuItemSelected => HoverColor;
-        public override Color MenuItemSelectedGradientBegin => HoverColor;
-        public override Color MenuItemSelectedGradientEnd => HoverColor;
-        public override Color MenuItemPressedGradientBegin => PressedColor;
-        public override Color MenuItemPressedGradientMiddle => PressedColor;
-        public override Color MenuItemPressedGradientEnd => PressedColor;
-        public override Color MenuItemBorder => _isDark ? Color.FromArgb(88, 91, 112) : Color.FromArgb(172, 176, 190);
-        public override Color CheckBackground => _isDark ? Color.FromArgb(49, 50, 68) : Color.FromArgb(220, 224, 232);
-        public override Color CheckSelectedBackground => HoverColor;
-        public override Color CheckPressedBackground => PressedColor;
-        public override Color ImageMarginGradientBegin => ToolStripDropDownBackground;
-        public override Color ImageMarginGradientMiddle => ToolStripDropDownBackground;
-        public override Color ImageMarginGradientEnd => ToolStripDropDownBackground;
+        public override Color MenuBorder => _p.Border;
+        public override Color ToolStripDropDownBackground => _p.Bg;
+        public override Color MenuItemSelected => _p.Hover;
+        public override Color MenuItemSelectedGradientBegin => _p.Hover;
+        public override Color MenuItemSelectedGradientEnd => _p.Hover;
+        public override Color MenuItemPressedGradientBegin => _p.Pressed;
+        public override Color MenuItemPressedGradientMiddle => _p.Pressed;
+        public override Color MenuItemPressedGradientEnd => _p.Pressed;
+        public override Color MenuItemBorder => _p.Border;
+        public override Color CheckBackground => _p.Hover;
+        public override Color CheckSelectedBackground => _p.Pressed;
+        public override Color CheckPressedBackground => _p.Pressed;
+        public override Color ImageMarginGradientBegin => _p.Bg;
+        public override Color ImageMarginGradientMiddle => _p.Bg;
+        public override Color ImageMarginGradientEnd => _p.Bg;
     }
 }

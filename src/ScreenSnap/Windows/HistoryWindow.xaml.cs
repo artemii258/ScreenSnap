@@ -17,6 +17,9 @@ public sealed class HistoryCardItem
     public required ScreenshotHistoryEntry Entry { get; init; }
     public required BitmapSource? Thumbnail { get; init; }
     public required string TimeLabel { get; init; }
+    public string TitleLabel => string.IsNullOrWhiteSpace(Entry.DisplayName) ? TimeLabel : Entry.DisplayName;
+    public string SubtitleTimeLabel => TimeLabel;
+    public Visibility SubtitleVisibility => string.IsNullOrWhiteSpace(Entry.DisplayName) ? Visibility.Collapsed : Visibility.Visible;
     public required string DimensionsLabel { get; init; }
     public required bool HasSavedFile { get; init; }
 
@@ -281,6 +284,97 @@ public partial class HistoryWindow : Window
         {
             _onNotify("Ошибка проводника", ex.Message, ToastKind.Warning, null);
         }
+    }
+
+    private void OnCardRenameClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: HistoryCardItem card })
+            return;
+
+        string initial = !string.IsNullOrWhiteSpace(card.Entry.DisplayName)
+            ? card.Entry.DisplayName!
+            : (card.HasSavedFile ? Path.GetFileNameWithoutExtension(card.Entry.SavedFilePath!) : string.Empty);
+
+        string? entered = PromptForRename(initial);
+        if (entered is null)
+            return;
+
+        if (!_historyService.RenameEntry(card.Entry.Id, entered, out string? error))
+        {
+            _onNotify("Не удалось переименовать", error ?? "Некорректное имя.", ToastKind.Warning, null);
+            return;
+        }
+
+        _onNotify("Переименовано", entered.Trim(), ToastKind.Success, null);
+    }
+
+    private string? PromptForRename(string initialText)
+    {
+        var dialog = new Window
+        {
+            Title = "Переименовать снимок",
+            Width = 380,
+            SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this
+        };
+        dialog.SetResourceReference(BackgroundProperty, "BgBaseBrush");
+        dialog.SourceInitialized += (_, _) => NativeMethods.ApplyWindowChromeTheme(dialog, ThemeService.IsDark);
+
+        var root = new System.Windows.Controls.StackPanel { Margin = new Thickness(16) };
+        var label = new System.Windows.Controls.TextBlock
+        {
+            Text = "Новое название снимка (без расширения):",
+            FontSize = 12.5,
+            Margin = new Thickness(0, 0, 0, 8)
+        };
+        label.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "TextSecondaryBrush");
+
+        var textBox = new System.Windows.Controls.TextBox
+        {
+            Text = initialText,
+            MinHeight = 32,
+            Style = (Style)FindResource("DarkTextBox")
+        };
+
+        var buttons = new System.Windows.Controls.StackPanel
+        {
+            Orientation = System.Windows.Controls.Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 12, 0, 0)
+        };
+        var cancelBtn = new System.Windows.Controls.Button
+        {
+            Content = "Отмена",
+            MinWidth = 84,
+            Margin = new Thickness(0, 0, 8, 0),
+            Style = (Style)FindResource("DarkButton")
+        };
+        var okBtn = new System.Windows.Controls.Button
+        {
+            Content = "Сохранить",
+            MinWidth = 96,
+            Style = (Style)FindResource("AccentButton")
+        };
+
+        cancelBtn.Click += (_, _) => dialog.DialogResult = false;
+        okBtn.Click += (_, _) => dialog.DialogResult = true;
+        dialog.PreviewKeyDown += (_, ke) =>
+        {
+            if (ke.Key == Key.Escape) { ke.Handled = true; dialog.DialogResult = false; }
+            else if (ke.Key == Key.Enter) { ke.Handled = true; dialog.DialogResult = true; }
+        };
+
+        buttons.Children.Add(cancelBtn);
+        buttons.Children.Add(okBtn);
+        root.Children.Add(label);
+        root.Children.Add(textBox);
+        root.Children.Add(buttons);
+        dialog.Content = root;
+        dialog.Loaded += (_, _) => { textBox.Focus(); textBox.SelectAll(); };
+
+        return dialog.ShowDialog() == true ? textBox.Text : null;
     }
 
     private void OnCardDeleteClick(object sender, RoutedEventArgs e)

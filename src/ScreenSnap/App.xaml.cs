@@ -59,6 +59,8 @@ public partial class App : Application
     private bool _isCapturing;
     private bool _isShuttingDown;
     private bool _handlingUnhandledException;
+    private AppTheme _lastDarkTheme = AppTheme.Frappe;
+    private AppTheme _lastLightTheme = AppTheme.Light;
 
     private bool IsAppIdle =>
         !_isCapturing
@@ -138,6 +140,10 @@ public partial class App : Application
         _historyService = new ScreenshotHistoryService();
         _updateService = new UpdateService();
         UpdateService.CleanupOldUpdateInstallers(minAge: TimeSpan.FromHours(1));
+        if (ThemeService.ResolveIsDark(_settings.Theme) && _settings.Theme != AppTheme.System)
+            _lastDarkTheme = _settings.Theme;
+        else if (_settings.Theme != AppTheme.System)
+            _lastLightTheme = _settings.Theme;
         ThemeService.ApplyTheme(_settings.Theme);
         ThemeService.StartSystemThemeMonitoring();
 
@@ -147,8 +153,15 @@ public partial class App : Application
         _trayService = new TrayIconService(_settings);
         _trayService.TrayPopupRequested += (_, _) => ToggleTrayPopup();
         _trayService.CaptureRequested += async (_, mode) => await StartCaptureAsync(mode, fromTrayMenu: true);
+        _trayService.RepeatRegionRequested += async (_, _) => await RepeatLastRegionAsync();
+        _trayService.DelaySelected += (_, sec) => SetCaptureDelay(sec);
         _trayService.ThemeSelected += (_, theme) =>
         {
+            if (theme != AppTheme.System)
+            {
+                if (ThemeService.ResolveIsDark(theme)) _lastDarkTheme = theme;
+                else _lastLightTheme = theme;
+            }
             _settings.Theme = theme;
             _settingsService.Save(_settings);
             ThemeService.ApplyTheme(theme);
@@ -174,6 +187,12 @@ public partial class App : Application
         _hotkeyService = new GlobalHotkeyService();
         _hotkeyService.HotkeyPressed += async (_, mode) => await StartCaptureAsync(mode, fromTrayMenu: false);
         _hotkeyService.HistoryHotkeyPressed += (_, _) => OpenHistory();
+        _hotkeyService.RepeatRegionHotkeyPressed += async (_, _) => await RepeatLastRegionAsync();
+        _hotkeyService.DelayedCaptureHotkeyPressed += async (_, _) =>
+        {
+            int delay = _settings.CaptureDelaySeconds > 0 ? _settings.CaptureDelaySeconds : 3;
+            await StartCaptureAsync(CaptureMode.Region, fromTrayMenu: false, delaySecondsOverride: delay);
+        };
 
         bool startedMinimized = e.Args.Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
         RegisterHotkeysAndWarnIfNeeded(showReadyBalloon: !startedMinimized);
@@ -244,7 +263,7 @@ public partial class App : Application
         }
     }
 
-    private async Task StartCaptureAsync(CaptureMode mode, bool fromTrayMenu)
+    private async Task StartCaptureAsync(CaptureMode mode, bool fromTrayMenu, int? delaySecondsOverride = null)
     {
         if (_isShuttingDown || _isCapturing || _openSettingsWindow is not null)
             return;
@@ -252,7 +271,27 @@ public partial class App : Application
         _isCapturing = true;
         try
         {
-            if (fromTrayMenu)
+            int delay = delaySecondsOverride ?? _settings.CaptureDelaySeconds;
+            if (delay > 0)
+            {
+                string modeLabel = mode switch
+                {
+                    CaptureMode.Scrolling => "Скриншот с прокруткой",
+                    CaptureMode.WindowPicker => "Выбор окна",
+                    CaptureMode.ActiveWindow => "Активное окно",
+                    CaptureMode.FullScreen => "Весь экран",
+                    _ => "Снимок области"
+                };
+                var countdown = new CountdownWindow(delay, modeLabel);
+                bool completed = await countdown.RunCountdownAsync(delay);
+                if (!completed || _isShuttingDown)
+                {
+                    _isCapturing = false;
+                    OnPossiblyReturnedToIdle();
+                    return;
+                }
+            }
+            else if (fromTrayMenu)
             {
                 // Give Windows time to dismiss the tray context menu before taking the snapshot
                 await Task.Delay(120);
@@ -262,6 +301,7 @@ public partial class App : Application
             {
                 case CaptureMode.Region:
                 case CaptureMode.WindowPicker:
+                case CaptureMode.Scrolling:
                     await StartInteractiveOverlayAsync(mode);
                     break;
 
@@ -297,6 +337,59 @@ public partial class App : Application
         }
     }
 
+    private async Task RepeatLastRegionAsync()
+    {
+        if (_isShuttingDown || _isCapturing || _openSettingsWindow is not null)
+            return;
+
+        if (!_settings.HasLastRegion)
+        {
+            ShowNotification("Нет сохранённой области", "Сначала выделите область хотя бы один раз.", ToastKind.Info, null);
+            return;
+        }
+
+        _isCapturing = true;
+        try
+        {
+            if (_settings.CaptureDelaySeconds > 0)
+            {
+                var countdown = new CountdownWindow(_settings.CaptureDelaySeconds, "Повтор области");
+                bool completed = await countdown.RunCountdownAsync(_settings.CaptureDelaySeconds);
+                if (!completed || _isShuttingDown)
+                {
+                    _isCapturing = false;
+                    OnPossiblyReturnedToIdle();
+                    return;
+                }
+            }
+            else
+            {
+                await Task.Delay(120);
+            }
+
+            var bounds = new RECT(
+                _settings.LastRegionX,
+                _settings.LastRegionY,
+                _settings.LastRegionX + _settings.LastRegionWidth,
+                _settings.LastRegionY + _settings.LastRegionHeight);
+            BitmapSource img = _captureService.CaptureRegion(bounds);
+            _isCapturing = false;
+            RouteCapturedImage(img, _settings.AfterRegionCapture);
+        }
+        catch (Exception ex)
+        {
+            _isCapturing = false;
+            ShowNotification("Ошибка повтора области", ex.Message, ToastKind.Warning, null);
+        }
+    }
+
+    private void SetCaptureDelay(int seconds)
+    {
+        _settings.CaptureDelaySeconds = seconds is 0 or 3 or 5 or 10 ? seconds : 0;
+        _settingsService.Save(_settings);
+        _trayService.UpdateShortcutLabels(_settings);
+    }
+
     private Task StartInteractiveOverlayAsync(CaptureMode mode)
     {
         var windows = _windowEnumerator.GetVisibleWindows();
@@ -305,16 +398,71 @@ public partial class App : Application
         var overlay = new CaptureOverlayWindow(screen, windows, mode, _settings);
         overlay.Completed += (_, result) =>
         {
+            if (mode == CaptureMode.Scrolling && result.Action != OverlayAction.Cancel && !result.PhysicalBounds.IsEmpty)
+            {
+                _ = RunScrollingCaptureAsync(result.PhysicalBounds);
+                return;
+            }
+
+            if (mode == CaptureMode.Region && result.Action != OverlayAction.Cancel && !result.PhysicalBounds.IsEmpty)
+            {
+                _settings.LastRegionX = result.PhysicalBounds.Left;
+                _settings.LastRegionY = result.PhysicalBounds.Top;
+                _settings.LastRegionWidth = result.PhysicalBounds.Width;
+                _settings.LastRegionHeight = result.PhysicalBounds.Height;
+                _settingsService.Save(_settings);
+                _trayService.UpdateShortcutLabels(_settings);
+            }
+
             _isCapturing = false;
             HandleOverlayResult(result);
+            OnPossiblyReturnedToIdle();
         };
         overlay.Closed += (_, _) =>
         {
-            _isCapturing = false;
-            OnPossiblyReturnedToIdle();
+            if (mode != CaptureMode.Scrolling)
+            {
+                _isCapturing = false;
+                OnPossiblyReturnedToIdle();
+            }
         };
         overlay.Show();
         return Task.CompletedTask;
+    }
+
+    private async Task RunScrollingCaptureAsync(RECT physicalRegion)
+    {
+        var cts = new CancellationTokenSource();
+        var control = new ScrollingCaptureControlWindow { TargetRegion = physicalRegion };
+        bool cancelled = false;
+        control.DoneRequested += (_, _) => { try { cts.Cancel(); } catch { } };
+        control.CancelRequested += (_, _) => { cancelled = true; try { cts.Cancel(); } catch { } };
+        control.Show();
+
+        try
+        {
+            await Task.Delay(140);
+            var progress = new Progress<(int Frames, int TotalHeight)>(p => control.UpdateProgress(p.Frames, p.TotalHeight));
+            BitmapSource stitched = await ScrollingCaptureService.RunAsync(_captureService, physicalRegion, progress, cts.Token);
+            control.Close();
+            _isCapturing = false;
+
+            if (!cancelled && !_isShuttingDown)
+            {
+                OpenEditor(stitched);
+            }
+        }
+        catch (Exception ex)
+        {
+            try { control.Close(); } catch { }
+            _isCapturing = false;
+            ShowNotification("Ошибка прокрутки", ex.Message, ToastKind.Warning, null);
+        }
+        finally
+        {
+            cts.Dispose();
+            OnPossiblyReturnedToIdle();
+        }
     }
 
     private void HandleOverlayResult(OverlayResult result)
@@ -432,7 +580,9 @@ public partial class App : Application
             onNotify: ShowNotification,
             availableUpdate: _pendingUpdate,
             onUpdateRequested: info => _ = TriggerInteractiveUpdateAsync(info),
-            isUpdateReady: _pendingUpdate is not null && IsPreparedFor(_pendingUpdate.Version));
+            isUpdateReady: _pendingUpdate is not null && IsPreparedFor(_pendingUpdate.Version),
+            onRepeatRegionRequested: () => _ = RepeatLastRegionAsync(),
+            onDelayChanged: SetCaptureDelay);
 
         _openTrayPopup = win;
         win.Closed += (_, _) =>
@@ -452,7 +602,7 @@ public partial class App : Application
 
     private void ToggleQuickTheme()
     {
-        AppTheme next = ThemeService.IsDark ? AppTheme.Light : AppTheme.Dark;
+        AppTheme next = ThemeService.IsDark ? _lastLightTheme : _lastDarkTheme;
         _settings.Theme = next;
         _settingsService.Save(_settings);
         ThemeService.ApplyTheme(next);
@@ -536,6 +686,12 @@ public partial class App : Application
             DateTime? lastToast = _settings.LastUpdateToastUtc;
             DateTime? snoozeUntil = _settings.UpdateSnoozeUntilUtc;
             int remindCount = _settings.UpdateRemindCount;
+            int lastRx = _settings.LastRegionX;
+            int lastRy = _settings.LastRegionY;
+            int lastRw = _settings.LastRegionWidth;
+            int lastRh = _settings.LastRegionHeight;
+            int delaySec = _settings.CaptureDelaySeconds;
+            bool ocrStrip = _settings.OcrStripLineBreaks;
 
             _settings = win.ResultSettings;
             _settings.LastUpdateCheckUtc = latestCheck;
@@ -543,6 +699,17 @@ public partial class App : Application
             _settings.LastUpdateToastUtc = lastToast;
             _settings.UpdateSnoozeUntilUtc = snoozeUntil;
             _settings.UpdateRemindCount = remindCount;
+            _settings.LastRegionX = lastRx;
+            _settings.LastRegionY = lastRy;
+            _settings.LastRegionWidth = lastRw;
+            _settings.LastRegionHeight = lastRh;
+            _settings.CaptureDelaySeconds = delaySec;
+            _settings.OcrStripLineBreaks = ocrStrip;
+            if (_settings.Theme != AppTheme.System)
+            {
+                if (ThemeService.ResolveIsDark(_settings.Theme)) _lastDarkTheme = _settings.Theme;
+                else _lastLightTheme = _settings.Theme;
+            }
             _settingsService.Save(_settings);
 
             _historyService.EnforceLimit(_settings.HistoryMaxItems);

@@ -11,6 +11,7 @@ public sealed class ScreenshotHistoryEntry
     public int PixelWidth { get; set; }
     public int PixelHeight { get; set; }
     public string? SavedFilePath { get; set; }
+    public string? DisplayName { get; set; }
 
     public bool HasExistingSavedFile =>
         !string.IsNullOrWhiteSpace(SavedFilePath) && File.Exists(SavedFilePath);
@@ -22,6 +23,7 @@ public sealed class ScreenshotHistoryEntry
         ImageFileName = ImageFileName,
         PixelWidth = PixelWidth,
         PixelHeight = PixelHeight,
-        SavedFilePath = SavedFilePath
+        SavedFilePath = SavedFilePath,
+        DisplayName = DisplayName
     };
 }

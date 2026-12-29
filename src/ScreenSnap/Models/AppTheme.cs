@@ -4,5 +4,9 @@ public enum AppTheme
 {
     System,
     Light,
-    Dark
+    Dark,
+    Frappe,
+    Nord,
+    Everforest,
+    RosePineDawn
 }

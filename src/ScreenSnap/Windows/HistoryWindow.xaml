@@ -235,19 +235,47 @@
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="{Binding TimeLabel}"
-                                               FontSize="12.5"
-                                               FontWeight="Medium"
-                                               Foreground="{DynamicResource TextPrimaryBrush}"
-                                               VerticalAlignment="Center" />
-                                    <Border Grid.Column="1"
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,6,0">
+                                        <TextBlock Text="{Binding TitleLabel}"
+                                                   FontSize="12.5"
+                                                   FontWeight="Medium"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding SubtitleTimeLabel}"
+                                                   Visibility="{Binding SubtitleVisibility}"
+                                                   FontSize="10.5"
+                                                   Foreground="{DynamicResource TextMutedBrush}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <Button Grid.Column="1"
+                                            Style="{StaticResource IconButton}"
+                                            Width="24"
+                                            Height="24"
+                                            Padding="0"
+                                            Margin="0,0,4,0"
+                                            ToolTip="Переименовать"
+                                            Tag="{Binding}"
+                                            Click="OnCardRenameClick">
+                                        <Path Data="{StaticResource IconRename}"
+                                              Width="12"
+                                              Height="12"
+                                              Stretch="Uniform"
+                                              Stroke="{DynamicResource TextSecondaryBrush}"
+                                              StrokeThickness="1.7"
+                                              StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round"
+                                              StrokeLineJoin="Round" />
+                                    </Button>
+                                    <Border Grid.Column="2"
                                             Visibility="{Binding SavedFileVisibility}"
                                             Background="{DynamicResource BgElevatedBrush}"
                                             BorderBrush="{DynamicResource BorderSubtleBrush}"
                                             BorderThickness="1"
                                             CornerRadius="5"
-                                            Padding="7,2">
+                                            Padding="7,2"
+                                            VerticalAlignment="Center">
                                         <TextBlock Text="Сохранён"
                                                    FontSize="11"
                                                    FontWeight="Medium"
