@@ -1,6 +1,8 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
 using System.Windows;
@@ -50,6 +52,56 @@ public sealed class V110FeaturesTests
         return px;
     }
 
+    private static bool HasSystemWebPDecoder()
+    {
+        try
+        {
+            foreach (var info in global::Windows.Graphics.Imaging.BitmapDecoder.GetDecoderInformationEnumerator())
+            {
+                if (info.FileExtensions.Any(ext => string.Equals(ext, ".webp", StringComparison.OrdinalIgnoreCase)))
+                    return true;
+            }
+        }
+        catch
+        {
+            // Ignore when WIC enumeration is unavailable
+        }
+        return false;
+    }
+
+    private static void AssertValidVp8lContainer(byte[] fileBytes, int expectedWidth, int expectedHeight)
+    {
+        Assert.True(fileBytes.Length >= 25, "WebP file too short");
+        Assert.Equal((byte)'R', fileBytes[0]);
+        Assert.Equal((byte)'I', fileBytes[1]);
+        Assert.Equal((byte)'F', fileBytes[2]);
+        Assert.Equal((byte)'F', fileBytes[3]);
+        uint riffSize = BinaryPrimitives.ReadUInt32LittleEndian(fileBytes.AsSpan(4, 4));
+        Assert.Equal((uint)(fileBytes.Length - 8), riffSize);
+        Assert.Equal((byte)'W', fileBytes[8]);
+        Assert.Equal((byte)'E', fileBytes[9]);
+        Assert.Equal((byte)'B', fileBytes[10]);
+        Assert.Equal((byte)'P', fileBytes[11]);
+        Assert.Equal((byte)'V', fileBytes[12]);
+        Assert.Equal((byte)'P', fileBytes[13]);
+        Assert.Equal((byte)'8', fileBytes[14]);
+        Assert.Equal((byte)'L', fileBytes[15]);
+
+        uint payloadSize = BinaryPrimitives.ReadUInt32LittleEndian(fileBytes.AsSpan(16, 4));
+        uint paddedPayload = payloadSize + (payloadSize & 1u);
+        Assert.Equal((uint)(fileBytes.Length - 20), paddedPayload);
+
+        // VP8L signature and 32-bit header: width-1 (14b) | height-1 (14b) | alpha (1b) | version=0 (3b)
+        Assert.Equal((byte)0x2F, fileBytes[20]);
+        uint headerBits = BinaryPrimitives.ReadUInt32LittleEndian(fileBytes.AsSpan(21, 4));
+        int decodedW = (int)(headerBits & 0x3FFFu) + 1;
+        int decodedH = (int)((headerBits >> 14) & 0x3FFFu) + 1;
+        uint version = (headerBits >> 29) & 0x7u;
+        Assert.Equal(expectedWidth, decodedW);
+        Assert.Equal(expectedHeight, decodedH);
+        Assert.Equal(0u, version);
+    }
+
     [Fact]
     public async Task WebPEncoder_RoundTripsPixelPerfect_AcrossSimpleLz77AndAlphaImages()
     {
@@ -74,25 +126,17 @@ public sealed class V110FeaturesTests
                     (byte)(255 - x * 255 / 39))))
             };
 
+            bool hasWicWebp = HasSystemWebPDecoder();
             foreach (var (name, src) in cases)
             {
                 string path = Path.Combine(tempDir, $"{name}.webp");
                 ImageExportService.SaveToFile(src, path, SaveImageFormat.WebP);
 
                 byte[] fileBytes = await File.ReadAllBytesAsync(path);
-                Assert.True(fileBytes.Length >= 20, $"{name}: file too short");
-                Assert.Equal((byte)'R', fileBytes[0]);
-                Assert.Equal((byte)'I', fileBytes[1]);
-                Assert.Equal((byte)'F', fileBytes[2]);
-                Assert.Equal((byte)'F', fileBytes[3]);
-                Assert.Equal((byte)'W', fileBytes[8]);
-                Assert.Equal((byte)'E', fileBytes[9]);
-                Assert.Equal((byte)'B', fileBytes[10]);
-                Assert.Equal((byte)'P', fileBytes[11]);
-                Assert.Equal((byte)'V', fileBytes[12]);
-                Assert.Equal((byte)'P', fileBytes[13]);
-                Assert.Equal((byte)'8', fileBytes[14]);
-                Assert.Equal((byte)'L', fileBytes[15]);
+                AssertValidVp8lContainer(fileBytes, src.PixelWidth, src.PixelHeight);
+
+                if (!hasWicWebp)
+                    continue;
 
                 // Independently decode using Windows.Graphics.Imaging (Microsoft.WebpImageExtension)
                 StorageFile file = await StorageFile.GetFileFromPathAsync(path);
@@ -506,17 +550,23 @@ public sealed class V110FeaturesTests
                         : Color.FromRgb((byte)(230 + (x % 4)), (byte)(233 + (y % 4)), 242))), true)
             };
 
+            bool hasWicWebp = HasSystemWebPDecoder();
             foreach (var (name, src, checkSmaller) in cases)
             {
                 string path = Path.Combine(tempDir, $"{name}.webp");
                 ImageExportService.SaveToFile(src, path, SaveImageFormat.WebP);
 
                 byte[] fileBytes = await File.ReadAllBytesAsync(path);
+                AssertValidVp8lContainer(fileBytes, src.PixelWidth, src.PixelHeight);
+
                 byte[] expected = GetBgraBytes(src);
                 if (checkSmaller)
                 {
                     Assert.True(fileBytes.Length < expected.Length, $"{name}: expected compressed ({fileBytes.Length}) < raw ({expected.Length})");
                 }
+
+                if (!hasWicWebp)
+                    continue;
 
                 StorageFile file = await StorageFile.GetFileFromPathAsync(path);
                 using IRandomAccessStream stream = await file.OpenAsync(FileAccessMode.Read);
