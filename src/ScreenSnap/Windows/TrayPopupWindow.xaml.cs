@@ -355,6 +355,7 @@ public partial class TrayPopupWindow : Window
     {
         _isClosing = true;
         ThemeService.ThemeChanged -= OnThemeChanged;
+        RecentThumbnailsGrid.Children.Clear();
     }
 
     private void Dismiss()

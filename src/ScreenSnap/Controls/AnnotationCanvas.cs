@@ -230,6 +230,27 @@ public sealed class AnnotationCanvas : Canvas
         SelectionChanged?.Invoke(this, null);
     }
 
+    public void ReleaseResources()
+    {
+        CancelInlineText();
+        foreach (var item in _annotations)
+        {
+            item.InvalidateCache();
+        }
+        _annotations.Clear();
+        _selectedAnnotation = null;
+        _activeDrawing = null;
+        _beforeEditSnapshot = null;
+        _isMeasuringRuler = false;
+        _hasRuler = false;
+        _cropRect = Rect.Empty;
+        ResetStyleCoalescing();
+        _history.Clear();
+        _baseImage = null;
+        Clip = null;
+        InvalidateVisual();
+    }
+
     public BitmapSource RenderFinalImage()
     {
         CommitInlineText();

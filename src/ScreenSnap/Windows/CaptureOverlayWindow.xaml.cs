@@ -36,7 +36,8 @@ public partial class CaptureOverlayWindow : Window
     private const double HandleRadius = 5.5;
     private const double HandleHitRadius = 10.0;
 
-    private readonly CapturedScreen _captured;
+    private BitmapSource? _capturedImage;
+    private readonly RECT _virtualBounds;
     private readonly IReadOnlyList<WindowInfo> _windows;
     private readonly AppSettings _settings;
 
@@ -76,7 +77,8 @@ public partial class CaptureOverlayWindow : Window
     {
         InitializeComponent();
 
-        _captured = captured;
+        _capturedImage = captured.Image;
+        _virtualBounds = captured.VirtualBounds;
         _windows = windows;
         _settings = settings;
         _isScrollingMode = initialMode == CaptureMode.Scrolling;
@@ -97,7 +99,7 @@ public partial class CaptureOverlayWindow : Window
         // Build lightweight visual layer inside OverlayCanvas
         _bgImage = new Image
         {
-            Source = _captured.Image,
+            Source = _capturedImage,
             Stretch = Stretch.Fill,
             IsHitTestVisible = false
         };
@@ -195,6 +197,14 @@ public partial class CaptureOverlayWindow : Window
     {
         _hwndSource?.RemoveHook(WndProc);
         _hwndSource = null;
+        _bgImage.Source = null;
+        OverlayCanvas.Children.Clear();
+        _capturedImage = null;
+        _hoveredWindow = null;
+        if (!_completed)
+        {
+            Completed = null;
+        }
         base.OnClosed(e);
     }
 
@@ -307,7 +317,7 @@ public partial class CaptureOverlayWindow : Window
 
     private void ApplyExactVirtualScreenBounds()
     {
-        RECT v = _captured.VirtualBounds;
+        RECT v = _virtualBounds;
         IntPtr hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd != IntPtr.Zero && !v.IsEmpty)
         {
@@ -328,14 +338,14 @@ public partial class CaptureOverlayWindow : Window
         double h = OverlayCanvas.ActualHeight;
         if (w <= 0 || h <= 0) return Rect.Empty;
 
-        POINT phys = CoordinateMapper.CanvasPointToVirtualScreenPoint(canvasPos, w, h, _captured.VirtualBounds);
+        POINT phys = CoordinateMapper.CanvasPointToVirtualScreenPoint(canvasPos, w, h, _virtualBounds);
         IntPtr hMon = NativeMethods.MonitorFromPoint(phys, NativeConstants.MONITOR_DEFAULTTONEAREST);
         var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
         RECT monRect = NativeMethods.GetMonitorInfo(hMon, ref mi) && !mi.rcMonitor.IsEmpty
             ? mi.rcMonitor
-            : _captured.VirtualBounds;
+            : _virtualBounds;
 
-        Rect monCanvas = CoordinateMapper.VirtualRectToCanvasRect(monRect, _captured.VirtualBounds, w, h);
+        Rect monCanvas = CoordinateMapper.VirtualRectToCanvasRect(monRect, _virtualBounds, w, h);
         return monCanvas.IsEmpty ? new Rect(0, 0, w, h) : monCanvas;
     }
 
@@ -377,7 +387,7 @@ public partial class CaptureOverlayWindow : Window
 
     private Point VirtualToCanvasPoint(POINT pt)
     {
-        RECT v = _captured.VirtualBounds;
+        RECT v = _virtualBounds;
         double w = OverlayCanvas.ActualWidth;
         double h = OverlayCanvas.ActualHeight;
         if (v.Width <= 0 || v.Height <= 0 || w <= 0 || h <= 0) return new Point(0, 0);
@@ -471,7 +481,7 @@ public partial class CaptureOverlayWindow : Window
             {
                 _selectionCanvasRect = CoordinateMapper.VirtualRectToCanvasRect(
                     _hoveredWindow.Bounds,
-                    _captured.VirtualBounds,
+                    _virtualBounds,
                     OverlayCanvas.ActualWidth,
                     OverlayCanvas.ActualHeight);
                 _hasSelection = true;
@@ -649,14 +659,14 @@ public partial class CaptureOverlayWindow : Window
                 canvasPos,
                 OverlayCanvas.ActualWidth,
                 OverlayCanvas.ActualHeight,
-                _captured.VirtualBounds);
+                _virtualBounds);
 
             _hoveredWindow = WindowEnumerator.FindWindowAtPoint(_windows, phys.X, phys.Y);
             if (_hoveredWindow is not null)
             {
                 _selectionCanvasRect = CoordinateMapper.VirtualRectToCanvasRect(
                     _hoveredWindow.Bounds,
-                    _captured.VirtualBounds,
+                    _virtualBounds,
                     OverlayCanvas.ActualWidth,
                     OverlayCanvas.ActualHeight);
             }
@@ -784,17 +794,20 @@ public partial class CaptureOverlayWindow : Window
 
     private Int32Rect GetSelectionPixelRect()
     {
+        if (_capturedImage is null)
+            return Int32Rect.Empty;
+
         return CoordinateMapper.CanvasRectToPixelRect(
             _selectionCanvasRect,
             OverlayCanvas.ActualWidth,
             OverlayCanvas.ActualHeight,
-            _captured.Image.PixelWidth,
-            _captured.Image.PixelHeight);
+            _capturedImage.PixelWidth,
+            _capturedImage.PixelHeight);
     }
 
     private RECT GetSelectionPhysicalBounds(Int32Rect pixelRect)
     {
-        RECT v = _captured.VirtualBounds;
+        RECT v = _virtualBounds;
         return new RECT(
             v.Left + pixelRect.X,
             v.Top + pixelRect.Y,
@@ -925,19 +938,21 @@ public partial class CaptureOverlayWindow : Window
         else
         {
             Int32Rect pixelRect = GetSelectionPixelRect();
-            if (pixelRect.IsEmpty)
+            if (pixelRect.IsEmpty || _capturedImage is null)
             {
                 result = new OverlayResult(OverlayAction.Cancel, null, default);
             }
             else
             {
-                BitmapSource cropped = ScreenCaptureService.CropBitmap(_captured.Image, pixelRect);
+                BitmapSource cropped = ScreenCaptureService.CropBitmap(_capturedImage, pixelRect);
                 RECT phys = GetSelectionPhysicalBounds(pixelRect);
                 result = new OverlayResult(action, cropped, phys);
             }
         }
 
+        var handler = Completed;
+        Completed = null;
         Close();
-        Completed?.Invoke(this, result);
+        handler?.Invoke(this, result);
     }
 }

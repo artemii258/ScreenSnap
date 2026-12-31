@@ -26,6 +26,7 @@ public partial class App : Application
     private static readonly TimeSpan UpdateSchedulerTickInterval = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan UpdateCheckWallClockInterval = TimeSpan.FromHours(4);
     private static readonly TimeSpan PostTaskReminderDelay = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan IdleMemoryTrimDelay = TimeSpan.FromSeconds(4);
 
     private IDisposable? _sentryHandle;
     private Mutex? _singleInstanceMutex;
@@ -43,6 +44,8 @@ public partial class App : Application
     private UpdateDialogWindow? _openUpdateWindow;
     private DispatcherTimer? _updateCheckTimer;
     private DispatcherTimer? _postTaskReminderTimer;
+    private DispatcherTimer? _idleMemoryTrimTimer;
+    private int _memoryTrimInProgress;
     private Task<UpdateCheckResult>? _activeUpdateCheckTask;
     private UpdateCheckResult? _lastUpdateCheckResult;
     private CancellationTokenSource? _bgDownloadCts;
@@ -210,6 +213,29 @@ public partial class App : Application
             }
         };
 
+        _idleMemoryTrimTimer = new DispatcherTimer { Interval = IdleMemoryTrimDelay };
+        _idleMemoryTrimTimer.Tick += (_, _) =>
+        {
+            _idleMemoryTrimTimer?.Stop();
+            if (_isShuttingDown || !IsAppIdle)
+                return;
+            if (Interlocked.CompareExchange(ref _memoryTrimInProgress, 1, 0) != 0)
+                return;
+
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    NativeMethods.TrimWorkingSet();
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _memoryTrimInProgress, 0);
+                }
+            });
+        };
+        _idleMemoryTrimTimer.Start();
+
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         _powerModeSubscribed = true;
 
@@ -269,6 +295,7 @@ public partial class App : Application
             return;
 
         _isCapturing = true;
+        _idleMemoryTrimTimer?.Stop();
         try
         {
             int delay = delaySecondsOverride ?? _settings.CaptureDelaySeconds;
@@ -352,6 +379,7 @@ public partial class App : Application
         }
 
         _isCapturing = true;
+        _idleMemoryTrimTimer?.Stop();
         try
         {
             if (_settings.CaptureDelaySeconds > 0)
@@ -547,6 +575,7 @@ public partial class App : Application
 
     private void OpenEditor(BitmapSource image)
     {
+        _idleMemoryTrimTimer?.Stop();
         var editor = new EditorWindow(
             image,
             _settings,
@@ -605,6 +634,7 @@ public partial class App : Application
         if ((DateTime.UtcNow - _lastTrayPopupDeactivatedUtc) < TimeSpan.FromMilliseconds(260))
             return;
 
+        _idleMemoryTrimTimer?.Stop();
         var win = new TrayPopupWindow(
             _settings,
             _historyService,
@@ -665,6 +695,7 @@ public partial class App : Application
             return;
         }
 
+        _idleMemoryTrimTimer?.Stop();
         var win = new HistoryWindow(
             _historyService,
             _settings,
@@ -693,6 +724,7 @@ public partial class App : Application
         }
 
         // Temporarily unregister hotkeys while user edits them in Settings
+        _idleMemoryTrimTimer?.Stop();
         _hotkeyService.UnregisterAll();
 
         string? initialUpdateStatus = _lastUpdateCheckResult is not null
@@ -854,14 +886,27 @@ public partial class App : Application
 
     private void OnPossiblyReturnedToIdle()
     {
-        if (_isShuttingDown || _pendingUpdate is null)
+        if (_isShuttingDown)
         {
             _postTaskReminderTimer?.Stop();
+            _idleMemoryTrimTimer?.Stop();
             return;
         }
 
         if (!IsAppIdle)
+        {
+            _idleMemoryTrimTimer?.Stop();
             return;
+        }
+
+        _idleMemoryTrimTimer?.Stop();
+        _idleMemoryTrimTimer?.Start();
+
+        if (_pendingUpdate is null)
+        {
+            _postTaskReminderTimer?.Stop();
+            return;
+        }
 
         _ = TryStartBackgroundSilentInstallIfReadyAsync();
 
@@ -1312,6 +1357,8 @@ public partial class App : Application
         ThemeService.StopSystemThemeMonitoring();
         _postTaskReminderTimer?.Stop();
         _postTaskReminderTimer = null;
+        _idleMemoryTrimTimer?.Stop();
+        _idleMemoryTrimTimer = null;
         _updateCheckTimer?.Stop();
         _updateCheckTimer = null;
         try { _bgDownloadCts?.Cancel(); } catch { }

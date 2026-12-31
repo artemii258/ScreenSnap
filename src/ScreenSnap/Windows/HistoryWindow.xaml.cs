@@ -106,6 +106,7 @@ public partial class HistoryWindow : Window
     private void OnWindowClosed(object? sender, EventArgs e)
     {
         _isClosed = true;
+        CardsItemsControl.Items.Clear();
         _thumbnailCache.Clear();
         _historyService.HistoryChanged -= OnServiceHistoryChanged;
         ThemeService.ThemeChanged -= OnThemeChanged;

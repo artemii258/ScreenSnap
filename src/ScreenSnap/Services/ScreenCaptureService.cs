@@ -121,14 +121,16 @@ public sealed class ScreenCaptureService
             }
 
             int stride = width * 4;
-            int totalBytes = stride * height;
-            byte[] pixels = new byte[totalBytes];
-            Marshal.Copy(bitsPtr, pixels, 0, totalBytes);
+            int totalBytes = checked(stride * height);
 
-            // Force opaque alpha (GDI BitBlt often leaves alpha byte = 0)
-            for (int i = 3; i < totalBytes; i += 4)
+            // Force opaque alpha directly in the DIB buffer (avoids allocating a multi-MB LOH byte[])
+            unsafe
             {
-                pixels[i] = 255;
+                byte* ptr = (byte*)bitsPtr;
+                for (int i = 3; i < totalBytes; i += 4)
+                {
+                    ptr[i] = 255;
+                }
             }
 
             var bitmap = BitmapSource.Create(
@@ -138,7 +140,8 @@ public sealed class ScreenCaptureService
                 96.0,
                 PixelFormats.Bgra32,
                 null,
-                pixels,
+                bitsPtr,
+                totalBytes,
                 stride);
             bitmap.Freeze();
             return bitmap;

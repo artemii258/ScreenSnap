@@ -17,6 +17,8 @@ namespace ScreenSnap.Windows;
 
 public partial class EditorWindow : Window
 {
+    private const long MaxCanvasShadowPixels = 4_000_000;
+
     private static readonly Color[] PresetColors =
     {
         Color.FromRgb(239, 68, 68),   // Red
@@ -39,6 +41,7 @@ public partial class EditorWindow : Window
     private readonly BeautifyOptions _beautifyOptions = new();
     private readonly SolidColorBrush _pickedColorSwatchBrush = new(PresetColors[0]);
     private readonly SolidColorBrush _customColorDotBrush = new(PresetColors[0]);
+    private readonly System.Windows.Media.Effects.DropShadowEffect? _canvasShadowEffect;
     private Button[] _beautifyPresetButtons = Array.Empty<Button>();
     private Color _regularColor = PresetColors[0];
     private Color _highlighterColor = PresetColors[2];
@@ -71,6 +74,7 @@ public partial class EditorWindow : Window
 
         PickedColorSwatch.Background = _pickedColorSwatchBrush;
         CustomColorDot.Fill = _customColorDotBrush;
+        _canvasShadowEffect = CanvasShadowEffect;
 
         _swatchButtons = BuildColorSwatches();
         _beautifyPresetButtons = BuildBeautifyPresets();
@@ -119,6 +123,14 @@ public partial class EditorWindow : Window
             }
         };
         Loaded += (_, _) => FitToWindowIfLarger();
+        Closed += OnWindowClosed;
+    }
+
+    private void OnWindowClosed(object? sender, EventArgs e)
+    {
+        EditorCanvas.ReleaseResources();
+        CanvasFrameBorder.Effect = null;
+        BeautifyPreviewBorder.Background = null;
     }
 
     private Button[] BuildColorSwatches()
@@ -303,8 +315,13 @@ public partial class EditorWindow : Window
 
     private void UpdateBeautifyPreview()
     {
-        if (BeautifyPreviewBorder is null || CanvasFrameBorder is null || CanvasShadowEffect is null)
+        if (BeautifyPreviewBorder is null || CanvasFrameBorder is null)
             return;
+
+        bool allowShadow = _canvasShadowEffect is not null
+            && (EditorCanvas.BaseImage is null
+                || (long)EditorCanvas.BaseImage.PixelWidth * EditorCanvas.BaseImage.PixelHeight <= MaxCanvasShadowPixels);
+        CanvasFrameBorder.Effect = allowShadow ? _canvasShadowEffect : null;
 
         if (!_beautifyOptions.Enabled)
         {
@@ -313,8 +330,11 @@ public partial class EditorWindow : Window
             BeautifyPreviewBorder.CornerRadius = new CornerRadius(0);
             CanvasFrameBorder.CornerRadius = new CornerRadius(0);
             EditorCanvas.Clip = null;
-            CanvasShadowEffect.Opacity = 0.32;
-            CanvasShadowEffect.BlurRadius = 22;
+            if (allowShadow)
+            {
+                _canvasShadowEffect!.Opacity = 0.32;
+                _canvasShadowEffect.BlurRadius = 22;
+            }
             return;
         }
 
@@ -334,8 +354,11 @@ public partial class EditorWindow : Window
         {
             EditorCanvas.Clip = null;
         }
-        CanvasShadowEffect.Opacity = _beautifyOptions.ShadowOpacity;
-        CanvasShadowEffect.BlurRadius = Math.Clamp(pad * 0.9, 12, 44);
+        if (allowShadow)
+        {
+            _canvasShadowEffect!.Opacity = _beautifyOptions.ShadowOpacity;
+            _canvasShadowEffect.BlurRadius = Math.Clamp(pad * 0.9, 12, 44);
+        }
     }
 
     private void UpdateColorPickerHud(Color color)

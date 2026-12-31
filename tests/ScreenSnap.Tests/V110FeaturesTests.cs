@@ -645,4 +645,64 @@ public sealed class V110FeaturesTests
 
         Assert.Null(threadEx);
     }
+
+    [Fact]
+    public void MemoryOptimization_ReleaseResourcesAndTrimWorkingSet_WorkSafely()
+    {
+        Native.NativeMethods.TrimWorkingSet();
+
+        Exception? threadEx = null;
+        var thread = new System.Threading.Thread(() =>
+        {
+            try
+            {
+                var canvas = new ScreenSnap.Controls.AnnotationCanvas();
+                var bmp = CreateBitmap(64, 48, (_, _) => Colors.CornflowerBlue);
+                canvas.LoadImage(bmp);
+                Assert.NotNull(canvas.BaseImage);
+
+                var listField = typeof(ScreenSnap.Controls.AnnotationCanvas).GetField("_annotations",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                Assert.NotNull(listField);
+                var list = (List<AnnotationItem>)listField!.GetValue(canvas)!;
+                canvas.History.Execute(new AddAnnotationCommand(list, new RectangleAnnotation
+                {
+                    Bounds = new Rect(4, 4, 20, 20),
+                    Color = Colors.Red
+                }));
+                Assert.Single(canvas.Annotations);
+                Assert.True(canvas.History.CanUndo);
+
+                canvas.ReleaseResources();
+
+                Assert.Null(canvas.BaseImage);
+                Assert.Empty(canvas.Annotations);
+                Assert.False(canvas.History.CanUndo);
+                Assert.False(canvas.History.CanRedo);
+            }
+            catch (Exception ex)
+            {
+                threadEx = ex;
+            }
+        });
+        thread.SetApartmentState(System.Threading.ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        Assert.Null(threadEx);
+    }
+
+    [Fact]
+    public void ScreenCaptureService_CaptureRegion_DirectDibProducesOpaqueFrozenBgra32()
+    {
+        var capture = new ScreenCaptureService().CaptureRegion(new Native.RECT(0, 0, 16, 16));
+        Assert.True(capture.IsFrozen);
+        Assert.Equal(PixelFormats.Bgra32, capture.Format);
+        Assert.Equal(16, capture.PixelWidth);
+        Assert.Equal(16, capture.PixelHeight);
+
+        byte[] px = new byte[4];
+        capture.CopyPixels(new Int32Rect(0, 0, 1, 1), px, 4, 0);
+        Assert.Equal((byte)255, px[3]);
+    }
 }

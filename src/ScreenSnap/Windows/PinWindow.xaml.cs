@@ -20,7 +20,6 @@ public partial class PinWindow : Window
     private const double MaxZoom = 4.0;
     private const double MinOpacity = 0.2;
 
-    private readonly BitmapSource _image;
     private readonly AppSettings _settings;
     private readonly Action<BitmapSource> _editRequested;
     private readonly Action<string, string, ToastKind, string?> _notify;
@@ -28,6 +27,7 @@ public partial class PinWindow : Window
     private readonly DispatcherTimer _hudTimer;
     private readonly RECT? _initialPhysicalBounds;
 
+    private BitmapSource? _image;
     private double _zoom = 1.0;
     private double _baseWidth;
     private double _baseHeight;
@@ -65,11 +65,18 @@ public partial class PinWindow : Window
         PreviewMouseWheel += OnPreviewMouseWheel;
         PreviewKeyDown += OnPreviewKeyDown;
         SourceInitialized += OnSourceInitialized;
-        Closed += (_, _) => _hudTimer.Stop();
+        Closed += (_, _) =>
+        {
+            _hudTimer.Stop();
+            PinnedImage.Source = null;
+            _image = null;
+            ContextMenu = null;
+        };
     }
 
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
+        if (_image is null) return;
         if (_initialPhysicalBounds is RECT phys && !phys.IsEmpty)
         {
             // Query target monitor DPI BEFORE moving/sizing so mixed-DPI secondary monitors spawn at exact 1:1 physical pixels
@@ -117,6 +124,7 @@ public partial class PinWindow : Window
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {
         base.OnDpiChanged(oldDpi, newDpi);
+        if (_image is null) return;
         double scaleX = newDpi.DpiScaleX > 0 ? newDpi.DpiScaleX : 1.0;
         double scaleY = newDpi.DpiScaleY > 0 ? newDpi.DpiScaleY : 1.0;
         _baseWidth = _image.PixelWidth / scaleX;
@@ -261,6 +269,7 @@ public partial class PinWindow : Window
 
     private void CopyImage()
     {
+        if (_image is null) return;
         if (ImageExportService.CopyToClipboard(_image))
             _notify("Скопировано", "Закреплённый снимок помещён в буфер обмена.", ToastKind.Success, null);
         else
@@ -269,6 +278,7 @@ public partial class PinWindow : Window
 
     private void SaveImageAs()
     {
+        if (_image is null) return;
         try
         {
             if (!string.IsNullOrWhiteSpace(_settings.SaveDirectory))
@@ -313,6 +323,7 @@ public partial class PinWindow : Window
 
     private void OpenInEditor()
     {
+        if (_image is null) return;
         _editRequested(_image);
         Close();
     }
